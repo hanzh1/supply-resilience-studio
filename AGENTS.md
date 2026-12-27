@@ -22,7 +22,7 @@
 
 | 功能 | 配置与数据来源 |
 | --- | --- |
-| 画布与三轮推演 | 默认由 `src/services/mirofishSimulationService.ts` 使用本地数据和规则执行。`VITE_MIROFISH_BASE_URL` 单独控制推演网关。 |
+| 画布与三轮推演 | 默认由 `src/app/providers.ts` 装配文件数据与 `src/mocks/simulation/engine.ts` 本地规则。`VITE_MIROFISH_BASE_URL` 单独控制推演网关。 |
 | 报告问答与角色访谈 | `src/services/mirofishAgentApi.ts` 仅请求同源 `/api/mirofish/*`。未配置 `MIROFISH_AGENT_URL` 时由 `scripts/mirofish-mock-api.ts` 本地响应。内网按 `.env.example` 在 `.env.local` 配置该变量，由 `vite.config.ts` 代理至指定服务的 3000 端口。禁止前端直连内网地址、使用 5002 端口或失败后自动切换服务。 |
 
 **区分指定存档和当前试算。** 问答与访谈默认使用 `sim_db9f15fe6e75` 和 `report_dc4f5894eba5`。本地重新推演不会自动更新这两个 ID。接通问答代理也不会自动切换推演引擎。未确认关联前，不能将存档回答表述为对当前页面选项的实时分析。

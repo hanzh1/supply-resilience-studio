@@ -1,3 +1,4 @@
+import { stripEvidencePrefix } from '../contracts/mirofishDataset.mjs'
 import { pair as p } from '../i18n'
 import type {
   AgentPersona,
@@ -61,11 +62,7 @@ const DEFAULT_COUNTRY_EN: Record<string, string> = {
   中东: 'Middle East',
 }
 
-export function stripEvidencePrefix(ref: string, packageSha256 = ''): string {
-  if (!packageSha256) return ref
-  const prefix = `embedded_${packageSha256.slice(0, 20)}_`
-  return ref.startsWith(prefix) ? ref.slice(prefix.length) : ref
-}
+export { stripEvidencePrefix }
 
 const ENGLISH_CLASS_TO_MAPPING = Object.fromEntries(
   Object.values(MIROFISH_NODE_TYPE_MAP).map(m => [m.englishClass.toLowerCase(), m]),
@@ -265,45 +262,21 @@ export function adaptMirofishDataset(
     }
   })
 
-  const nodeLookup = new Map(projectedNodes.map(n => [n.id, n]))
-
-  const routeAnchors = context.lanes.map(lane => ({
-    id: lane.id,
-    anchors: new Set([
-      context.sites[lane.origin],
-      context.sites[lane.destination],
-      ...Object.values(lane.modes).flatMap(mode => mode.paths.flatMap(path => path.anchors)),
-    ]),
-  }))
-
+  const nodeLookup = new Map(projectedNodes.map(node => [node.id, node]))
   const fictionalDisclaimer =
     evidence.disclaimer || graph.meta.fictional_evidence_note || graph.meta.disclaimer || ''
 
   const ontology: OntologyGraph = {
     nodes: projectedNodes,
-    edges: graph.graph.edges.map(edge => {
-      const from = nodeLookup.get(edge.from)
-      const to = nodeLookup.get(edge.to)
-      const laneIds =
-        from && to
-          ? routeAnchors
-              .filter(route => {
-                const matchesFrom = from.anchors.some(anchor => route.anchors.has(anchor))
-                const matchesTo = to.anchors.some(anchor => route.anchors.has(anchor))
-                return from.anchors.length && to.anchors.length ? matchesFrom && matchesTo : matchesFrom || matchesTo
-              })
-              .map(route => route.id)
-          : []
-      return {
-        id: edge.id,
-        source: edge.from,
-        target: edge.to,
-        type: edge.type,
-        fact: edge.fact,
-        props: edge.props as unknown as Record<string, unknown>,
-        lanes: laneIds,
-      }
-    }),
+    edges: graph.graph.edges.map(edge => ({
+      id: edge.id,
+      source: edge.from,
+      target: edge.to,
+      type: edge.type,
+      fact: edge.fact,
+      props: edge.props as unknown as Record<string, unknown>,
+      lanes: [],
+    })),
     meta: graph.meta,
     graphFingerprint: snapshot.graph_fingerprint,
     evidencePackage: graph.profile_evidence_package,
@@ -379,5 +352,38 @@ export function adaptMirofishDataset(
       }
     })
 
-  return { ontology, personas }
+  return { ontology: context.lanes.length ? linkOntologyLanes(ontology, context) : ontology, personas }
+}
+
+// Rebind only derived edge memberships. Keep edited personas and node identities intact.
+export function linkOntologyLanes(ontology: OntologyGraph, context: Pick<MirofishAdapterContext, 'lanes' | 'sites'>): OntologyGraph {
+  const nodeLookup = new Map(ontology.nodes.map(n => [n.id, n]))
+
+  const routeAnchors = context.lanes.map(lane => ({
+    id: lane.id,
+    anchors: new Set([
+      context.sites[lane.origin] ?? lane.origin,
+      context.sites[lane.destination] ?? lane.destination,
+      ...Object.values(lane.modes).flatMap(mode => mode.paths.flatMap(path => path.anchors)),
+    ]),
+  }))
+
+  return {
+    ...ontology,
+    edges: ontology.edges.map(edge => {
+      const from = nodeLookup.get(edge.source)
+      const to = nodeLookup.get(edge.target)
+      const laneIds =
+        from && to
+          ? routeAnchors
+              .filter(route => {
+                const matchesFrom = from.anchors.some(anchor => route.anchors.has(anchor))
+                const matchesTo = to.anchors.some(anchor => route.anchors.has(anchor))
+                return from.anchors.length && to.anchors.length ? matchesFrom && matchesTo : matchesFrom || matchesTo
+              })
+              .map(route => route.id)
+          : []
+      return { ...edge, lanes: laneIds }
+    }),
+  }
 }

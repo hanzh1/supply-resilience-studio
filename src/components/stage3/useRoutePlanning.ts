@@ -4,11 +4,8 @@ import type { AppState } from '../../types'
 import type { CompareRoute, RouteMode, RoutingMode } from '../../map/types'
 import { routeSignature } from '../../map/compare-model'
 import { currentRouteQuery, planKey } from '../../services/routeDecisions'
-import {
-  multimodalDataService,
-  useMapResource,
-  useRouteParamOverrides,
-} from '../../services/multimodalDataService'
+import { multimodalDataService } from '../../services/multimodalDataService'
+import { useMapResource, useRouteParamOverrides } from '../../hooks/useMapResource'
 import { evaluateBusinessLane, type RouteObjective } from '../../services/businessBackupEvaluation'
 
 const empty: never[] = []

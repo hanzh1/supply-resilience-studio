@@ -1,11 +1,11 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
+import { simulation, riskIntelligenceService } from './app/providers'
 import { TopBar } from './components/TopBar'
 import { RiskIntelligenceView } from './components/stage1/RiskIntelligenceView'
 import { buildCopilotReply, CopilotPanel } from './components/CopilotPanel'
 import { readBrowserLanes, readProjectLanes } from './services/laneCatalogStorage'
 import { topLanes } from './services/scenarioCatalog'
 import { deriveRiskSelection } from './services/riskSelection'
-import { riskIntelligenceService } from './services/riskIntelligenceService'
 import { useSimulation } from './hooks/useSimulation'
 import { multimodalDataService } from './services/multimodalDataService'
 import { buildCompareModel } from './map/compare-model'
@@ -83,6 +83,7 @@ export default function App() {
     setState((current) => ({
       ...current,
       lanes,
+      ontology: current.ontology && simulation.bindLanes(current.ontology, lanes),
       events: feed.events,
       laneId: lanes.some((lane) => lane.id === current.laneId) ? current.laneId : (lanes[0]?.id ?? ''),
     }))

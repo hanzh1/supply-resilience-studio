@@ -1,37 +1,12 @@
 import { deriveRiskSelection } from './riskSelection'
 import bundle from '../generated/referenceBundle.json'
-import { buildWatchlistFromEvents, buildRecentNewsEvents, snapshotNewsSources, snapshotWindow } from './newsSnapshotService'
-import type { Anchor, Localized, ReferenceLane, RiskEvent, RiskFeedSnapshot, RiskFeedWindow } from '../types'
+import type { Anchor, Localized, RiskEvent, RiskFeedWindow } from '../types'
 
 const anchors: Record<string, Anchor> = bundle.anchors
 
 const regionMap = new Map<string, Localized>(
   bundle.regions.map(region => [region.id, region.name as Localized])
 )
-
-export interface RiskIntelligenceProvider {
-  getSnapshot(lanes: ReferenceLane[]): RiskFeedSnapshot
-  fetchFeed(lanes: ReferenceLane[]): Promise<RiskFeedSnapshot>
-}
-
-export const snapshotRiskIntelligenceProvider: RiskIntelligenceProvider = {
-  getSnapshot(lanes: ReferenceLane[]): RiskFeedSnapshot {
-    const events = buildRecentNewsEvents(lanes)
-    return {
-      events,
-      sources: snapshotNewsSources,
-      watchlist: buildWatchlistFromEvents(events),
-      window: snapshotWindow,
-      sourceMode: 'snapshot',
-    }
-  },
-  async fetchFeed(lanes: ReferenceLane[]): Promise<RiskFeedSnapshot> {
-    // Placeholder for future live backend API integration (e.g., fetch('/api/risk-intelligence/feed')).
-    return this.getSnapshot(lanes)
-  },
-}
-
-export const riskIntelligenceService: RiskIntelligenceProvider = snapshotRiskIntelligenceProvider
 
 export function deriveSignals(events: RiskEvent[]) {
   return events

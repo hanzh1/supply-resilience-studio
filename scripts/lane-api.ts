@@ -7,14 +7,12 @@ import { validateLaneCatalog } from '../src/services/laneCatalogService'
 const maxBytes = 4 * 1024 * 1024
 const digest = (content: string) => `"${createHash('sha256').update(content).digest('hex')}"`
 
-export function laneApi(): Plugin {
-  let laneFile: string
+export function laneApi(laneFile: string): Plugin {
   return {
     name: 'lane-catalog-api',
     apply: 'serve',
     configureServer(server) {
       const root = server.config.root
-      laneFile = resolve(root, 'data/internal/lanes.json')
       server.middlewares.use('/api/lanes', async (req, res) => {
         const send = (status: number, body: string, etag?: string) => {
           res.statusCode = status

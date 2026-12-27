@@ -1,7 +1,7 @@
+import type { RiskIntelligenceProvider } from '../contracts/risk'
 import { exposureRank } from './riskSelection'
 import bundle from '../generated/referenceBundle.json'
-import defaultNewsSources from '../../data/config/newsSources.json'
-import recentNews from '../../data/demo/recent-news.json'
+import scenarioBundle from '../generated/scenarioBundle.json'
 import { computeRiskScore } from './riskScoring'
 import type {
   Anchor,
@@ -17,6 +17,7 @@ import type {
   WatchlistKeyword,
 } from '../types'
 
+const { news: recentNews, sources: defaultNewsSources } = scenarioBundle
 const anchors: Record<string, Anchor> = bundle.anchors
 
 export function computeAnchorImpacts(lanes: ReferenceLane[], targets: string[], modes?: Mode[]): LaneImpact[] {
@@ -110,4 +111,17 @@ export function buildWatchlistFromEvents(events: RiskEvent[]): WatchlistKeyword[
       count: eventIds.length,
     }
   })
+}
+
+export const snapshotRiskIntelligenceProvider: RiskIntelligenceProvider = {
+  getSnapshot(lanes) {
+    const events = buildRecentNewsEvents(lanes)
+    return {
+      events,
+      sources: snapshotNewsSources,
+      watchlist: buildWatchlistFromEvents(events),
+      window: snapshotWindow,
+      sourceMode: 'snapshot',
+    }
+  },
 }

@@ -208,7 +208,7 @@ export function NetworkImpactView({ state, isManualRun = false, go, openPlaygrou
   const filteredPersonas = state.personas.filter(persona => !personaFilter || nodeTypeById.get(persona.entityId) === personaFilter)
   const enabledPersonas = state.personas.filter(persona => persona.enabled)
   const enabledCount = enabledPersonas.length
-  const totalNodes = state.ontology?.nodes.length ?? 29
+  const totalNodes = state.ontology?.nodes.length ?? 0
   const busy = state.simulationStatus === 'loading'
   const resultMessage = state.simulationStatus === 'error' ? labels.failed[lang] : labels.loading[lang]
   const reportCaption = branch && <>{round?.window} · {simulationTracks[branch.track][lang]} · {labels.likelihood[lang]} {likelihoodLabels[branch.likelihood][lang]}</>
@@ -335,10 +335,10 @@ export function NetworkImpactView({ state, isManualRun = false, go, openPlaygrou
               ? p('推演情景说明已变更，请重新推演。', 'Scenario brief changed. Run simulation to apply edits.')[lang]
               : t('personasDirty')
         }</div>}
-        {state.simulationError && <div className="banner warning" role="alert" title={state.simulationError}>{labels.failed[lang]}</div>}
+        {state.simulationError && <div className="banner warning" role="alert">{labels.failed[lang]} {state.simulationError}</div>}
 
         {state.ontology && <div hidden={view !== 'graph'}>
-          <OntologyNetwork graph={state.ontology} personas={state.personas} events={eventStrip} lang={lang} title={t('ontology')} openPersona={showPersona} focusEntityId={focusEntityId} />
+          <OntologyNetwork lanes={state.lanes} graph={state.ontology} personas={state.personas} events={eventStrip} lang={lang} title={t('ontology')} openPersona={showPersona} focusEntityId={focusEntityId} />
           <div className="stage2-step-bar">
             <button className="button primary" onClick={() => setView('personas')}>
               {p('下一步：查看节点人设', 'Next: Node personas')[lang]}<ArrowRight size={14} />

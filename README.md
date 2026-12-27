@@ -33,7 +33,7 @@ An interactive end-to-end supply chain resilience workbench demo that unifies **
 
 Use Node.js 24 or later (Node 22 also works for local dev). See [AGENTS.md](AGENTS.md) for the demo prototype positioning and accepted trade-offs.
 
-The default setup expects a sibling `multimodal-router` checkout with compiled graph data (`data/compiled/graph.json` and `data/compiled/precomputed.json`):
+The default setup expects a sibling `multimodal-router` checkout with compiled graph data (`var/compiled/graph.json` preferred, then `data/compiled/graph.json`):
 
 1. **Prepare Router data** (first-time setup in `../multimodal-router`):
 
@@ -57,6 +57,23 @@ npm run dev
 ```
 
 Open `http://127.0.0.1:5178` (listens on `0.0.0.0:5178` by default for LAN demo access; see `.env.example` for optional overrides).
+
+### 数据来源和内网接入
+
+日常数据放在 Git 忽略的 `data/local/`。已有的 `data/demo/mirofish/local/` 继续生效。外网没有内网文件时可以直接启动，按能力使用仓库里的样例。文件来源、推演引擎、问答服务和 Router 各自独立。
+
+- 运行 `npm run doctor` 检查配置、输入路径和三文件引用。加 `-- --online` 可探测已配置的上游。检查生产模式输入用 `npm run doctor -- --mode production`。
+- 在 `.env.local` 中按需配置 [环境变量](.env.example)。明确设为 `local` 后缺少数据会报错。临时使用样例可设置 `MIROFISH_DATA_SOURCE=mock` 或 `RISK_SOURCE=mock`。
+- 详见 [数据目录与切换规则](data/README.md)。切换文件路径或环境后重启开发服务，静态发布重新构建。静态 MiroFish 文件可以整组替换。
+
+| 维护内容 | 入口 |
+| --- | --- |
+| Node 路径、环境、代理 | `server/config.mjs`、`vite.config.ts` |
+| 公开配置和服务选择 | `src/app/config.ts`、`src/app/providers.ts` |
+| 共享数据结构、存档角色和接口 | `src/contracts/` |
+| 文件、推演网关与 Router 请求 | `src/adapters/` |
+| 演示推演规则和 OASIS 帖子 | `src/mocks/simulation/` |
+| 报告问答及访谈 | `src/services/mirofishAgentApi.ts`、`scripts/mirofish-mock-api.ts` |
 
 ### Background Service Management
 
@@ -89,15 +106,15 @@ Vite dev and preview forward `/api/router/v1/nodes` and `/api/router/v1/routes/c
 
 `data/official/` holds the static geographic baseline, `data/internal/` holds sites, lanes and custom anchors, and `data/config/` holds news source defaults. See the [data maintenance guide](data/README.md) for asset ownership and production integration.
 
-`npm run data:sync` generates the business reference and MiroFish bundles in `src/generated/` and publishes the country GeoJSON, Router node catalog, map layers, and MiroFish JSONs under `public/data/`. Both output directories are Git-ignored. Dev, typecheck, and build run the sync automatically. The sync reads local files, so the Router service only needs to run for live node search and route queries.
+`npm run data:sync` generates the business reference and scenario bundles in `src/generated/` and publishes the country GeoJSON, Router node catalog, map layers, and MiroFish JSONs under `public/data/`. Both output directories are Git-ignored. Dev, typecheck, and build run the sync automatically. The sync reads local files, so the Router service only needs to run for live node search and route queries.
 
-Set `MULTIMODAL_ROUTER_DIR` to override the Router checkout or `MULTIMODAL_COMPILED_DIR` to use the compiled graph and snapshot matching the deployed Router.
+Set `MULTIMODAL_ROUTER_DIR` to override the Router checkout or `MULTIMODAL_COMPILED_DIR` to use the compiled graph matching the deployed Router.
 
-Studio maintains its business lanes in `data/internal/lanes.json`. Use Network Atlas to review an OD, edit ordered anchors and path roles, or add a Router candidate. Saving in Vite dev mode writes the catalog and refreshes Risk Intelligence. In a static build, saved edits stay in the current browser and can be exported as `lanes.json`.
+Studio reads and writes `data/local/catalog/lanes.json` when present and otherwise uses `data/internal/lanes.json`. Use Network Atlas to review an OD, edit ordered anchors and path roles, or add a Router candidate. Saving in Vite dev mode writes the catalog and refreshes Risk Intelligence. In a static build, saved edits stay in the current browser and can be exported as `lanes.json`.
 
 ### MiroFish simulation provider
 
-The default provider is offline and uses demo personas, supplied event anchors, ontology relationships, and commitments from preceding rounds. Persona histories describe the demo's assumptions. Set `VITE_MIROFISH_BASE_URL` in Vite to point to a MiroFish gateway implementing the DTOs in `src/services/mirofishSimulationService.ts` and `src/types.ts`. The base URL can be a same-origin API prefix, such as `/api/mirofish`.
+Without a gateway, the mock simulation engine runs three rounds against the active file catalog. Its scenario rules and OASIS posts are demo-specific even when the input files are local. Set `VITE_MIROFISH_BASE_URL` in Vite to point to a MiroFish gateway implementing the DTOs in `src/contracts/simulation.ts` and `src/types.ts`. By default the gateway supplies ontology and personas. Use `VITE_MIROFISH_CATALOG_SOURCE=files` to send file-based personas to the gateway and retain the local graph and optional report. The gateway must understand those entity IDs. The browser only sends the simulation request DTO.
 
 | Method | Gateway path | Contract |
 | --- | --- | --- |

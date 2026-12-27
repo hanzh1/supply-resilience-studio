@@ -1,7 +1,10 @@
+import { buildRecentNewsEvents } from '../newsSnapshotService'
 import { expect, it } from 'vitest'
 import { deriveRiskSelection } from '../riskSelection'
-import { events } from '../scenarioCatalog'
+import { lanes } from '../scenarioCatalog'
 import type { RiskEvent } from '../../types'
+
+const events = buildRecentNewsEvents(lanes)
 
 it('retains feed order and the strongest exposure for each lane and mode', () => {
   const feed: RiskEvent[] = [

@@ -1,12 +1,9 @@
 import { useState } from 'react'
 import { SlidersHorizontal } from 'lucide-react'
 import { translator } from '../../i18n'
-import {
-  multimodalDataService,
-  setRouteParamOverrides,
-  useMapResource,
-  useRouteParamOverrides,
-} from '../../services/multimodalDataService'
+import { multimodalDataService } from '../../services/multimodalDataService'
+import { useMapResource, useRouteParamOverrides } from '../../hooks/useMapResource'
+import { setRouteParamOverrides } from '../../services/routeParams'
 import type { RouteParam } from '../../map/types'
 import { Badge, Modal } from '../ui'
 import './route-calculations.css'

@@ -108,7 +108,7 @@ export function ReportChatPanel({ lang }: { lang: Language }) {
             {p('轮', 'turns')[lang]}
           </Badge>
           <small className="muted">
-            {p('可连续追问，刷新页面后清空对话', 'Markdown replies; history held client-side')[lang]}
+            {p('基于指定报告存档，可连续追问。刷新页面后清空对话。', 'Uses the selected archive. History clears on refresh.')[lang]}
           </small>
         </div>
         {messages.length > 0 && (
@@ -131,7 +131,7 @@ export function ReportChatPanel({ lang }: { lang: Language }) {
         value={input}
         onChange={setInput}
         onSend={sendMessage}
-        placeholder={p('输入关于本次推演报告的问题…', 'Ask a question about this simulation report…')[lang]}
+        placeholder={p('输入关于存档报告的问题…', 'Ask a question about this simulation report…')[lang]}
         busyLabel={p('分析中…', 'Analyzing…')[lang]}
       >
         {messages.length === 0 ? (

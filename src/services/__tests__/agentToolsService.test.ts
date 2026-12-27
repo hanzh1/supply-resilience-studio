@@ -1,8 +1,12 @@
+import { buildRecentNewsEvents } from '../newsSnapshotService'
 import { describe, expect, it } from 'vitest'
 import { buildRouteCompareFallbackTool, runNodeResilienceTool } from '../agentToolsService'
-import { DemoMirofishProvider } from '../mirofishSimulationService'
+import { MockSimulationEngine } from '../../mocks/simulation/engine'
+import { fixtureCatalog } from './simulationFixture'
 import { nodeScenarioBaseline } from '../nodeScenarioBaseline'
-import { computeResilience, events, hormuz, mandeb } from '../scenarioCatalog'
+import { computeResilience, hormuz, lanes, mandeb } from '../scenarioCatalog'
+
+const events = buildRecentNewsEvents(lanes)
 
 describe('agentToolsService', () => {
   it('computes node resilience metrics matching computeResilience', () => {
@@ -37,9 +41,9 @@ describe('agentToolsService', () => {
   })
 
   it('attaches toolCalls to OASIS simulation posts and agent interviews', async () => {
-    const provider = new DemoMirofishProvider()
-    const personas = await provider.getAgentPersonas()
-    const result = await provider.runSimulation({ events: events.slice(0, 2), personas })
+    const provider = new MockSimulationEngine()
+    const { ontology, personas } = fixtureCatalog
+    const result = await provider.runSimulation({ events: events.slice(0, 2), personas }, { ontology, lanes })
 
     const postsWithTools = result.oasis?.posts.filter((post) => post.toolCalls?.length) ?? []
     expect(postsWithTools.length).toBeGreaterThan(0)
@@ -51,10 +55,10 @@ describe('agentToolsService', () => {
     expect(routeAgentId).toBeDefined()
     expect(nodeAgentId).toBeDefined()
 
-    const routeInterview = await provider.interrogateAgent(result.sessionId, routeAgentId!, '如何绕行改靠？')
+    const routeInterview = await provider.interrogateAgent(personas, lanes, routeAgentId!, '如何绕行改靠？')
     expect(routeInterview.toolCall?.tool).toBe('route_compare')
 
-    const nodeInterview = await provider.interrogateAgent(result.sessionId, nodeAgentId!, '塞拉莱前置仓 ROI 如何？')
+    const nodeInterview = await provider.interrogateAgent(personas, lanes, nodeAgentId!, '塞拉莱前置仓 ROI 如何？')
     expect(nodeInterview.toolCall?.tool).toBe('node_resilience')
   })
 })

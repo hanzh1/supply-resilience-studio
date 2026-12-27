@@ -1,12 +1,17 @@
+import { buildRecentNewsEvents } from '../newsSnapshotService'
+import { createFileSource } from '../../adapters/mirofish/files'
 import { describe, expect, it } from 'vitest'
 import defaultEvidence from '../../../data/demo/mirofish/evidence.json'
 import defaultGraph from '../../../data/demo/mirofish/graph.json'
 import defaultSnapshot from '../../../data/demo/mirofish/snapshot.json'
 import defaultOverlay from '../../../data/demo/mirofish/studio-overlay.json'
 import { adaptMirofishDataset, stripEvidencePrefix, type MirofishStudioOverlay } from '../mirofishAdapter'
-import { DemoMirofishProvider } from '../mirofishSimulationService'
-import { anchors, events, lanes, sites } from '../scenarioCatalog'
+import { MockSimulationEngine } from '../../mocks/simulation/engine'
+import { fixtureCatalog, fixtureFiles } from './simulationFixture'
+import { anchors, lanes, sites } from '../scenarioCatalog'
 import type { MirofishEvidenceFile, MirofishGraphFile, MirofishSnapshotFile } from '../../types/mirofish'
+
+const events = buildRecentNewsEvents(lanes)
 
 describe('mirofishAdapter', () => {
   it('projects the default MiroFish 3-JSON dataset into 29 ontology nodes and 14 agent personas', () => {
@@ -460,27 +465,19 @@ describe('mirofishAdapter', () => {
   })
 
   it('does not fail concurrent StrictMode callers when an earlier caller aborts its AbortController', async () => {
-    const provider = new DemoMirofishProvider()
-    const controller1 = new AbortController()
-    const controller2 = new AbortController()
-
-    const p1 = provider.getOntologyGraph(controller1.signal).catch(err => err)
-    controller1.abort()
-    const [ontology, personas] = await Promise.all([
-      provider.getOntologyGraph(controller2.signal),
-      provider.getAgentPersonas(controller2.signal),
-    ])
-
-    await p1
-    expect(ontology.nodes.length).toBeGreaterThan(0)
-    expect(ontology.edges).toBeInstanceOf(Array)
-    expect(personas.length).toBeGreaterThan(0)
+    const load = createFileSource(async () => fixtureFiles)
+    const first = new AbortController()
+    const pending = load(first.signal)
+    const concurrent = load(new AbortController().signal)
+    first.abort()
+    await expect(pending).rejects.toMatchObject({ name: 'AbortError' })
+    await expect(concurrent).resolves.toBe(fixtureFiles)
   })
 
   it('includes quantitative DOS, safety floor, weekly demand, and delay text in warehouse inventory impacts', async () => {
-    const provider = new DemoMirofishProvider()
-    const personas = await provider.getAgentPersonas()
-    const result = await provider.runSimulation({ events: events.slice(0, 2), personas })
+    const provider = new MockSimulationEngine()
+    const { ontology, personas } = fixtureCatalog
+    const result = await provider.runSimulation({ events: events.slice(0, 2), personas }, { ontology, lanes })
     const finalBaseline = result.rounds.at(-1)?.branches.find(b => b.track === 'baseline')
     expect(finalBaseline).toBeDefined()
 

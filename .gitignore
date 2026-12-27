@@ -8,3 +8,5 @@ dist
 
 /public/data/
 /.run/
+
+/data/local/

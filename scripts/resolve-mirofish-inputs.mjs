@@ -1,90 +1,114 @@
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
-import { basename, join, resolve } from 'node:path';
+import { validateDataset } from '../src/contracts/mirofishDataset.mjs'
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
+import { basename, join, resolve } from 'node:path'
+import { dataSource } from '../server/config.mjs'
 
-export function resolveMirofishInputs(rootDir, env = process.env) {
-  const defaultDir = join(rootDir, 'data/demo/mirofish');
-  const localDir = join(defaultDir, 'local');
-  const candidateDirs = [
-    env.MIROFISH_DATA_DIR ? resolve(env.MIROFISH_DATA_DIR) : null,
-    existsSync(localDir) ? localDir : null,
-    defaultDir,
-  ].filter(Boolean);
+const roles = ['evidence', 'graph', 'snapshot']
 
-  const classifyMirofishJson = (obj) => {
-    if (!obj || typeof obj !== 'object') return null;
-    if (Array.isArray(obj.items) && typeof obj.fictional === 'boolean' && !obj.graph && !obj.profiles) return 'evidence';
-    if (obj.graph && Array.isArray(obj.graph.nodes) && Array.isArray(obj.graph.edges) && obj.ontology) return 'graph';
-    if (Array.isArray(obj.profiles) && typeof obj.snapshot_id === 'string' && typeof obj.graph_fingerprint === 'string') return 'snapshot';
-    return null;
-  };
+function classify(obj) {
+  if (Array.isArray(obj?.items) && typeof obj.fictional === 'boolean') return 'evidence'
+  if (Array.isArray(obj?.graph?.nodes) && Array.isArray(obj.graph.edges) && obj.ontology) return 'graph'
+  if (
+    Array.isArray(obj?.profiles) &&
+    typeof obj.snapshot_id === 'string' &&
+    typeof obj.graph_fingerprint === 'string'
+  )
+    return 'snapshot'
+}
 
-  const resolved = {
-    evidence: env.MIROFISH_EVIDENCE_FILE ? resolve(env.MIROFISH_EVIDENCE_FILE) : null,
-    graph: env.MIROFISH_GRAPH_FILE ? resolve(env.MIROFISH_GRAPH_FILE) : null,
-    snapshot: env.MIROFISH_SNAPSHOT_FILE ? resolve(env.MIROFISH_SNAPSHOT_FILE) : null,
-    overlay: env.MIROFISH_OVERLAY_FILE ? resolve(env.MIROFISH_OVERLAY_FILE) : null,
-    report: env.MIROFISH_REPORT_FILE ? resolve(env.MIROFISH_REPORT_FILE) : null,
-  };
-
-  if (resolved.report && !existsSync(resolved.report)) {
-    throw new Error(`Missing MiroFish report Markdown file at ${resolved.report}.`);
+function readInput(path, role) {
+  let value
+  try {
+    value = JSON.parse(readFileSync(path, 'utf8'))
+  } catch (error) {
+    throw new Error(`Cannot read MiroFish JSON ${path}: ${error.message}`)
   }
+  if (role && classify(value) !== role) throw new Error(`Invalid MiroFish ${role} file: ${path}`)
+  return value
+}
 
-  for (const dir of candidateDirs) {
-    if (!existsSync(dir)) continue;
-    const entries = readdirSync(dir);
-    if (!resolved.overlay) {
-      const overlayCandidate = join(dir, 'studio-overlay.json');
-      if (existsSync(overlayCandidate)) resolved.overlay = overlayCandidate;
-    }
-    if (!resolved.report) {
-      const reportCandidates = entries
-        .filter((name) => /report/i.test(name) && /\.md$/i.test(name))
-        .map((name) => {
-          const fullPath = join(dir, name);
-          return { fullPath, mtimeMs: statSync(fullPath).mtimeMs };
-        })
-        .sort((a, b) => b.mtimeMs - a.mtimeMs);
-      if (reportCandidates.length > 0) {
-        resolved.report = reportCandidates[0].fullPath;
+function list(dir) {
+  if (!existsSync(dir)) return []
+  return readdirSync(dir, { withFileTypes: true })
+    .filter((entry) => entry.isFile() || entry.isSymbolicLink())
+    .map((entry) => join(dir, entry.name))
+    .sort((a, b) => statSync(b).mtimeMs - statSync(a).mtimeMs || a.localeCompare(b))
+}
+
+// Pick one directory for the linked A/B/C inputs. A standalone report is independent.
+export function resolveMirofishInputs(root, env = process.env) {
+  const source = dataSource(env.MIROFISH_DATA_SOURCE, 'MIROFISH_DATA_SOURCE')
+  const demo = join(root, 'data/demo/mirofish')
+  const custom = env.MIROFISH_DATA_DIR && resolve(root, env.MIROFISH_DATA_DIR)
+  const dirs =
+    source === 'mock'
+      ? []
+      : [...new Set([custom, join(root, 'data/local/mirofish'), join(demo, 'local')].filter(Boolean))]
+  if (source !== 'mock' && custom && !existsSync(custom))
+    throw new Error(`Missing MIROFISH_DATA_DIR: ${custom}`)
+  const explicit = (role) => {
+    const key = `MIROFISH_${role.toUpperCase()}_FILE`
+    if (source === 'mock' || !env[key]) return null
+    const path = resolve(root, env[key])
+    if (!existsSync(path))
+      throw new Error(`Missing MiroFish ${role} ${role === 'report' ? 'Markdown' : 'JSON'} file at ${path}.`)
+    return path
+  }
+  const paths = Object.fromEntries(roles.map((role) => [role, explicit(role)]))
+  const reports = (files) => files.find((file) => /report.*\.md$/i.test(basename(file)))
+  const selected = dirs.map((dir) => {
+    const files = list(dir)
+    const candidates = files.filter(
+      (file) =>
+        /\.json$/i.test(file) &&
+        !['manifest.json', 'studio-overlay.json', 'report-meta.json'].includes(basename(file)),
+    )
+    return { dir, candidates, report: reports(files) }
+  })
+  const group = selected.find((entry) => entry.candidates.length)
+  const hasExplicit = roles.some((role) => paths[role])
+  if (custom && source !== 'mock' && !hasExplicit && !selected[0].candidates.length && !selected[0].report)
+    throw new Error(`No MiroFish dataset in ${custom}`)
+  const local = !!group || hasExplicit || source === 'local'
+  const dir = local ? (group?.dir ?? custom ?? dirs[0]) : demo
+  const dataset = {}
+  if (!local) {
+    for (const role of roles) paths[role] = join(demo, role + '.json')
+  } else if (!roles.every((role) => paths[role])) {
+    for (const path of group?.candidates ?? []) {
+      const value = readInput(path)
+      const kind = classify(value)
+      if (!kind) throw new Error(`Unrecognized MiroFish JSON: ${path}`)
+      if (!paths[kind]) {
+        paths[kind] = path
+        dataset[kind] = value
       }
     }
-    if (resolved.evidence && resolved.graph && resolved.snapshot) continue;
-    const files = entries
-      .filter((name) => name.endsWith('.json') && name !== 'studio-overlay.json' && name !== 'manifest.json')
-      .map((name) => {
-        const fullPath = join(dir, name);
-        return { fullPath, mtimeMs: statSync(fullPath).mtimeMs };
-      })
-      .sort((a, b) => b.mtimeMs - a.mtimeMs);
-    for (const { fullPath } of files) {
-      try {
-        const parsed = JSON.parse(readFileSync(fullPath, 'utf8'));
-        const role = classifyMirofishJson(parsed);
-        if (role && !resolved[role]) resolved[role] = fullPath;
-      } catch {
-        // Ignore malformed JSON files during discovery
-      }
-    }
   }
-
-  for (const role of ['evidence', 'graph', 'snapshot']) {
-    if (!resolved[role] || !existsSync(resolved[role])) {
-      throw new Error(`Missing MiroFish ${role} JSON. Place it in data/demo/mirofish/local/ or set MIROFISH_DATA_DIR / MIROFISH_${role.toUpperCase()}_FILE.`);
-    }
+  for (const role of roles) {
+    if (!paths[role])
+      throw new Error(
+        `Missing MiroFish ${role} JSON in ${dir}. Supply evidence, graph and snapshot together.`,
+      )
+    dataset[role] ??= readInput(paths[role], role)
   }
-
+  validateDataset(dataset)
+  const overlay = join(dir, 'studio-overlay.json')
+  const overlayPath = explicit('overlay') ?? (existsSync(overlay) ? overlay : null)
+  dataset.overlay = overlayPath ? readInput(overlayPath) : {}
+  const reportPath =
+    explicit('report') ??
+    selected.find((entry) => entry.report)?.report ??
+    (local ? null : (reports(list(demo)) ?? null))
   return {
-    evidencePath: resolved.evidence,
-    graphPath: resolved.graph,
-    snapshotPath: resolved.snapshot,
-    overlayPath: resolved.overlay,
-    reportPath: resolved.report,
-    reportFilename: resolved.report ? basename(resolved.report) : null,
-    evidenceBytes: readFileSync(resolved.evidence),
-    graphBytes: readFileSync(resolved.graph),
-    snapshotBytes: readFileSync(resolved.snapshot),
-    overlayBytes: resolved.overlay && existsSync(resolved.overlay) ? readFileSync(resolved.overlay) : Buffer.from('{}'),
-    reportBytes: resolved.report && existsSync(resolved.report) ? readFileSync(resolved.report) : Buffer.alloc(0),
-  };
+    dataset,
+    source: local ? 'local' : 'mock',
+    evidencePath: paths.evidence,
+    graphPath: paths.graph,
+    snapshotPath: paths.snapshot,
+    overlayPath,
+    reportPath: reportPath || null,
+    reportFilename: reportPath ? basename(reportPath) : null,
+    reportBytes: reportPath ? readFileSync(reportPath) : Buffer.alloc(0),
+  }
 }

@@ -3,7 +3,7 @@ import { Bot, ChevronDown, ChevronRight, Flame, Globe2, GripVertical, Info, Laye
 import { pair as p } from '../../i18n'
 import { entityTypeLabels, networkExposure, nodeLanes } from '../../services/simulationContext'
 import { laneLabel } from '../../services/scenarioCatalog'
-import type { AgentPersona, EntityType, Language, OntologyEdge, OntologyGraph, RelationType, RiskEvent } from '../../types'
+import type { AgentPersona, EntityType, Language, OntologyEdge, OntologyGraph, ReferenceLane, RelationType, RiskEvent } from '../../types'
 import { Badge } from '../ui'
 import type { GraphViewMode } from './OntologyGraph3D'
 import { formatEdgeProps, formatNodeProps, nodeCity } from './ontologyInspectorFormat'
@@ -50,8 +50,9 @@ const labels = {
   close: p('关闭详情', 'Close inspector'),
 }
 
-export const OntologyNetwork = memo(function OntologyNetwork({ graph, personas, events, lang, title, openPersona, focusEntityId, defaultRiskChainOnly = false }: {
+export const OntologyNetwork = memo(function OntologyNetwork({ lanes, graph, personas, events, lang, title, openPersona, focusEntityId, defaultRiskChainOnly = false }: {
   graph: OntologyGraph
+  lanes: ReferenceLane[]
   personas: AgentPersona[]
   events: RiskEvent[]
   lang: Language
@@ -134,6 +135,7 @@ export const OntologyNetwork = memo(function OntologyNetwork({ graph, personas, 
     if (!node || !status) {
       return selectedEdge ? (
         <EdgeInspector
+          lanes={lanes}
           docked={!fullscreen}
           stageRef={stageWrapRef}
           pos={inspectorPos}
@@ -170,6 +172,7 @@ export const OntologyNetwork = memo(function OntologyNetwork({ graph, personas, 
     )
     const body = (
       <NodeInspectorBody
+        lanes={lanes}
         node={node}
         lang={lang}
         incidentEdges={incidentEdges}
@@ -534,6 +537,7 @@ function DraggableInspector({
 }
 
 function NodeInspectorBody({
+  lanes,
   node,
   lang,
   incidentEdges,
@@ -548,6 +552,7 @@ function NodeInspectorBody({
   openPersona,
   nodeAgents,
 }: {
+  lanes: ReferenceLane[]
   node: OntologyGraph['nodes'][number]
   lang: Language
   incidentEdges: OntologyEdge[]
@@ -605,7 +610,7 @@ function NodeInspectorBody({
         {relatedLanes.length ? (
           <>
             <strong>{labels.lanes[lang]}</strong>
-            {relatedLanes.map(id => <span key={id} title={id}><Badge>{laneLabel(id, lang)}</Badge></span>)}
+            {relatedLanes.map(id => <span key={id} title={id}><Badge>{laneLabel(id, lang, lanes)}</Badge></span>)}
           </>
         ) : (
           <small className="muted">{labels.noLanes[lang]}</small>
@@ -626,6 +631,7 @@ function NodeInspectorBody({
 }
 
 function EdgeInspector({
+  lanes,
   docked = false,
   stageRef,
   pos,
@@ -637,6 +643,7 @@ function EdgeInspector({
   onSelectNode,
   onClose,
 }: {
+  lanes: ReferenceLane[]
   docked?: boolean
   stageRef: React.RefObject<HTMLDivElement | null>
   pos: { x: number; y: number } | null
@@ -711,7 +718,7 @@ function EdgeInspector({
         <div className="chip-row ontology-inspector-lanes" style={{ marginTop: 8 }}>
           <strong>{labels.lanes[lang]}</strong>
           {edge.lanes.map(id => (
-            <span key={id} title={id}><Badge>{laneLabel(id, lang)}</Badge></span>
+            <span key={id} title={id}><Badge>{laneLabel(id, lang, lanes)}</Badge></span>
           ))}
         </div>
       )}

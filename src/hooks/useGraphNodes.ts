@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react'
 import type { GraphNode } from '../map/types'
 import { laneRouteNodes } from '../services/laneRoutes'
-import { multimodalDataService, useMapResource } from '../services/multimodalDataService'
+import { multimodalDataService } from '../services/multimodalDataService'
+import { useMapResource } from './useMapResource'
 
 const empty: GraphNode[] = []
 

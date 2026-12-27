@@ -7,10 +7,7 @@ import { resolveMirofishInputs } from '../resolve-mirofish-inputs.mjs'
 function writeBaseMirofishFiles(dir) {
   mkdirSync(dir, { recursive: true })
   writeFileSync(join(dir, 'evidence.json'), JSON.stringify({ fictional: true, items: [] }))
-  writeFileSync(
-    join(dir, 'graph.json'),
-    JSON.stringify({ graph: { nodes: [], edges: [] }, ontology: {} }),
-  )
+  writeFileSync(join(dir, 'graph.json'), JSON.stringify({ graph: { nodes: [], edges: [] }, ontology: {} }))
   writeFileSync(
     join(dir, 'snapshot.json'),
     JSON.stringify({ snapshot_id: 's1', graph_fingerprint: 'fp', profiles: [] }),
@@ -101,5 +98,42 @@ describe('resolveMirofishInputs report discovery', () => {
     expect(() => resolveMirofishInputs(rootDir, { MIROFISH_REPORT_FILE: missing })).toThrow(
       /Missing MiroFish report Markdown file/,
     )
+  })
+})
+
+describe('local-first dataset selection', () => {
+  let root, local, legacy
+  beforeEach(() => {
+    root = mkdtempSync(join(tmpdir(), 'studio-local-'))
+    writeBaseMirofishFiles(join(root, 'data/demo/mirofish'))
+    local = join(root, 'data/local/mirofish')
+    legacy = join(root, 'data/demo/mirofish/local')
+    mkdirSync(local, { recursive: true })
+  })
+  afterEach(() => rmSync(root, { recursive: true, force: true }))
+
+  it('prefers local over legacy and allows an explicit mock even with local files', () => {
+    writeBaseMirofishFiles(legacy)
+    expect(resolveMirofishInputs(root, {}).graphPath).toBe(join(legacy, 'graph.json'))
+    writeBaseMirofishFiles(local)
+    expect(resolveMirofishInputs(root, {}).graphPath).toBe(join(local, 'graph.json'))
+    expect(resolveMirofishInputs(root, { MIROFISH_DATA_SOURCE: 'mock' }).source).toBe('mock')
+  })
+  it('does not mix a partial dataset with files from a different source', () => {
+    writeBaseMirofishFiles(legacy)
+    writeFileSync(join(local, 'A.json'), JSON.stringify({ fictional: false, items: [] }))
+    expect(() => resolveMirofishInputs(root, {})).toThrow(/Missing MiroFish graph/)
+    writeFileSync(join(local, 'B.json'), '{')
+    expect(() => resolveMirofishInputs(root, {})).toThrow(/B.json/)
+  })
+  it('rejects missing explicit input and mismatched profiles', () => {
+    expect(() => resolveMirofishInputs(root, { MIROFISH_DATA_SOURCE: 'local' })).toThrow(/Missing MiroFish/)
+    expect(() => resolveMirofishInputs(root, { MIROFISH_DATA_DIR: 'missing' })).toThrow(/MIROFISH_DATA_DIR/)
+    writeBaseMirofishFiles(local)
+    writeFileSync(
+      join(local, 'snapshot.json'),
+      JSON.stringify({ snapshot_id: 's', graph_fingerprint: 'fp', profiles: [{ node_id: 'oops' }] }),
+    )
+    expect(() => resolveMirofishInputs(root, {})).toThrow(/missing node: oops/)
   })
 })

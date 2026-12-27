@@ -5,7 +5,8 @@ import type { AirspaceGeometry, GraphLink, GraphNode } from '../map/types'
 import { drawScene, hitTest, prepareLinks, prepareRoutes, prepareSpaces, prepareWorld, readMapTokens, type MapHit, type MapMarker, type MapRoute } from '../map/canvas-renderer'
 import { GRAPH_MAX_ZOOM, GRAPH_ZOOM_INPUT, ROUTE_MAX_ZOOM } from '../map/map-config'
 import { defaultView, fitRoutesToView, latToMy, toMercator, wrapUnit, type MapView } from '../map/mercator'
-import { multimodalDataService, nodeName, useMapResource } from '../services/multimodalDataService'
+import { multimodalDataService, nodeName } from '../services/multimodalDataService'
+import { useMapResource } from '../hooks/useMapResource'
 
 export type { MapHit, MapRoute }
 export interface MapOverlay extends MapMarker { content?: ReactNode }

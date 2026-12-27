@@ -1,6 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import type { RouteQuery } from '../../map/types'
-import { multimodalDataService, setRouteParamOverrides } from '../multimodalDataService'
+import { setRouteParamOverrides } from '../routeParams'
+import { multimodalDataService } from '../multimodalDataService'
 
 const query: RouteQuery = { from: 'CNSNZ', to: 'AEDXB', modes: ['sea'], via: [], avoid: [] }
 

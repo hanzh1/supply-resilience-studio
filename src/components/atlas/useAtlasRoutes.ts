@@ -8,11 +8,8 @@ import {
   laneEndpoints,
   type GraphNodeIndex,
 } from '../../services/laneRoutes'
-import {
-  multimodalDataService,
-  useMapResource,
-  useRouteParamOverrides,
-} from '../../services/multimodalDataService'
+import { multimodalDataService } from '../../services/multimodalDataService'
+import { useMapResource, useRouteParamOverrides } from '../../hooks/useMapResource'
 
 const empty: never[] = []
 function overviewRoutes(

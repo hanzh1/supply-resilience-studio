@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react'
 import { buildDefaultScenarioBrief } from '../services/simulationContext'
-import { mirofishSimulationService } from '../services/mirofishSimulationService'
+import { simulation as services } from '../app/providers'
 import type { AgentPersona, AppState } from '../types'
 import { useRiskSelection } from './useRiskSelection'
 
@@ -19,15 +19,13 @@ export function useSimulation(state: AppState, setState: Dispatch<SetStateAction
   // Event changes rerun the last applied inputs. Draft edits take effect only on a manual run.
   useEffect(() => {
     const controller = new AbortController()
-    Promise.all([
-      mirofishSimulationService.getOntologyGraph(controller.signal),
-      mirofishSimulationService.getAgentPersonas(controller.signal),
-      mirofishSimulationService.getImpactReport?.(controller.signal) ?? Promise.resolve(null),
-    ])
-      .then(([ontology, personas, impactReport]) => {
+    services.loadCatalog(controller.signal)
+      .then(({ ontology, personas, impactReport }) => {
         if (controller.signal.aborted) return
         appliedPersonas.current = personas
-        patch({ ontology, personas, impactReport })
+        setState(current => ({
+          ...current, ontology: services.bindLanes(ontology, current.lanes), personas, impactReport,
+        }))
       })
       .catch((error) => {
         if (!controller.signal.aborted) patch({ simulationStatus: 'error', simulationError: String(error) })
@@ -44,10 +42,12 @@ export function useSimulation(state: AppState, setState: Dispatch<SetStateAction
       manualRun && manualRun !== consumedRun.current ? manualRun.scenarioBrief : appliedBrief.current
     const resolvedBrief = activeBrief ?? buildDefaultScenarioBrief(events, laneIds, state.language)
     patch({ runProgress: 0, simulationStatus: 'loading', simulationError: null })
-    void mirofishSimulationService
+    void services.engine
       .runSimulation(
         { events, personas: input, scenarioBrief: resolvedBrief },
         {
+          ontology: state.ontology,
+          lanes: state.lanes,
           signal: controller.signal,
           onProgress: (runProgress) => {
             if (!controller.signal.aborted) patch({ runProgress })
@@ -74,7 +74,7 @@ export function useSimulation(state: AppState, setState: Dispatch<SetStateAction
         patch({ runProgress: null, simulationStatus: 'error', simulationError: String(error) })
       })
     return () => controller.abort()
-  }, [state.ontology, events, laneIds, manualRun])
+  }, [state.ontology, state.lanes, events, laneIds, manualRun])
 
   const run = () => {
     if (state.runProgress !== null || state.simulationStatus === 'loading') return false

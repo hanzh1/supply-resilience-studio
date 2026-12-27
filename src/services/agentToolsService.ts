@@ -76,6 +76,7 @@ export function buildRouteCompareFallbackTool(
   avoid: string[],
   branch?: SimulationBranch,
   idPrefix = 'tool-route',
+  catalog: ReferenceLane[] = defaultLanes,
 ): AgentToolCall {
   const avoidNamesZh = avoid
     .map((id) => anchors[id]?.name.zh ?? id)
@@ -101,8 +102,8 @@ export function buildRouteCompareFallbackTool(
     tool: 'route_compare',
     toolName: toolNames.routeCompare,
     summary: pair(
-      `${laneLabel(laneId, 'zh')}${avoid.length ? ` · 避让 ${avoidNamesZh}` : ''}`,
-      `${laneLabel(laneId, 'en')}${avoid.length ? ` · avoid ${avoidNamesEn}` : ''}`,
+      `${laneLabel(laneId, 'zh', catalog)}${avoid.length ? ` · 避让 ${avoidNamesZh}` : ''}`,
+      `${laneLabel(laneId, 'en', catalog)}${avoid.length ? ` · avoid ${avoidNamesEn}` : ''}`,
     ),
     input: {
       kind: 'route_compare',
@@ -146,10 +147,9 @@ export async function runLiveRouteCompareTool(
   branch?: SimulationBranch,
   idPrefix = 'tool-route',
 ): Promise<AgentToolCall> {
-  const lane =
-    catalog.find((item) => item.id === laneId) ?? defaultLanes.find((item) => item.id === laneId)
+  const lane = catalog.find((item) => item.id === laneId)
   if (!lane) {
-    return buildRouteCompareFallbackTool(laneId, avoid, branch, idPrefix)
+    return buildRouteCompareFallbackTool(laneId, avoid, branch, idPrefix, catalog)
   }
   const from = endpointAnchor(lane.origin)
   const to = endpointAnchor(lane.destination)
@@ -168,7 +168,7 @@ export async function runLiveRouteCompareTool(
 
     if (!best) {
       return {
-        ...buildRouteCompareFallbackTool(laneId, avoid, branch, idPrefix),
+        ...buildRouteCompareFallbackTool(laneId, avoid, branch, idPrefix, catalog),
         status: 'live',
         conclusion: pair(
           '实时路由引擎已返回结果，但当前避让组合下无可用替代路径。',
@@ -218,6 +218,6 @@ export async function runLiveRouteCompareTool(
       status: 'live',
     }
   } catch {
-    return buildRouteCompareFallbackTool(laneId, avoid, branch, idPrefix)
+    return buildRouteCompareFallbackTool(laneId, avoid, branch, idPrefix, catalog)
   }
 }

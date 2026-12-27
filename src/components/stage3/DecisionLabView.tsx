@@ -10,7 +10,8 @@ import {
   Shield,
 } from 'lucide-react'
 import { anchors, computeResilience, strategies, warehouses } from '../../services/scenarioCatalog'
-import { multimodalDataService, useMapResource, useRouteParamOverrides } from '../../services/multimodalDataService'
+import { multimodalDataService } from '../../services/multimodalDataService'
+import { useMapResource, useRouteParamOverrides } from '../../hooks/useMapResource'
 import { activeBranch } from '../../services/simulationContext'
 import { nodeScenarioBaseline } from '../../services/nodeScenarioBaseline'
 import { decisionSignature } from '../../services/routeDecisions'

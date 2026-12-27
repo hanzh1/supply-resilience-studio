@@ -1,59 +1,13 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Plugin } from 'vite'
 
-const DEFAULT_SIMULATION_ID = 'sim_db9f15fe6e75'
-const DEFAULT_REPORT_ID = 'report_dc4f5894eba5'
+import { archiveDefaults, agentProxyBase, MIROFISH_AGENT_REGISTRY, type SimulationInterviewResult } from '../src/contracts/archive'
+
 const ARCHIVED_NOTICE =
   '【存档回访】本回答基于仿真存档画像与该角色本轮已记录动作生成，非实时行动，不代表真实企业。'
 
-interface MockAgent {
-  agent_id: number
-  node_id: string
-  name: string
-}
-
-const MOCK_AGENTS: MockAgent[] = [
-  { agent_id: 0, node_id: 'CN_FAB', name: '深圳供应中心' },
-  { agent_id: 1, node_id: 'HUB_AE_DXB', name: '迪拜交付中心' },
-  { agent_id: 2, node_id: 'WH_AE_DXB', name: '阿联酋中心仓' },
-  { agent_id: 3, node_id: 'WH_SA_RUH', name: '沙特中心仓' },
-  { agent_id: 4, node_id: 'WH_KW_KWI', name: '科威特电商仓' },
-  { agent_id: 5, node_id: 'WH_QA_DOH', name: '卡塔尔电商仓' },
-  { agent_id: 6, node_id: 'WH_EG_CAI', name: '埃及备件仓' },
-  { agent_id: 7, node_id: 'WH_ZA_JNB', name: '南非中心仓' },
-  { agent_id: 8, node_id: 'CUSTOMS_CN', name: '中国出口报关行' },
-  { agent_id: 9, node_id: 'TERMINAL_DXB', name: '杰贝阿里码头运营方' },
-  { agent_id: 10, node_id: 'AIRPORT_PRD_OP', name: '珠三角空运口岸群货站运营方' },
-  { agent_id: 11, node_id: 'AIRPORT_DXB_OP', name: '迪拜空港货站运营方（DXB/DWC）' },
-  { agent_id: 12, node_id: 'AIRPORT_AUH_OP', name: '阿布扎比机场货站运营方' },
-  { agent_id: 13, node_id: 'AIRPORT_RUH_OP', name: '利雅得机场货站运营方' },
-  { agent_id: 14, node_id: 'AIRPORT_MCT_OP', name: '马斯卡特机场货站运营方' },
-  { agent_id: 15, node_id: 'ATC_CN', name: '中国民航空管局（出发/时隙）' },
-  { agent_id: 16, node_id: 'ATC_UAE', name: '阿联酋空管局/民航当局（到达/飞越）' },
-  { agent_id: 17, node_id: 'LSP_SINOTRANS', name: '中国外运' },
-  { agent_id: 18, node_id: 'LSP_CEVA', name: 'CEVA' },
-  { agent_id: 19, node_id: 'LSP_CTS', name: 'CTS' },
-  { agent_id: 20, node_id: 'LSP_DSV', name: 'DSV' },
-  { agent_id: 21, node_id: 'LSP_ARAMEX', name: 'Aramex' },
-  { agent_id: 22, node_id: 'LSP_LINDE', name: '林德' },
-  { agent_id: 23, node_id: 'LSP_WANHAI', name: 'WANHAI' },
-  { agent_id: 24, node_id: 'LSP_CMA', name: 'CMA' },
-  { agent_id: 25, node_id: 'LSP_MSK', name: 'MSK' },
-]
-
-interface StoredInterview {
-  simulation_id: string
-  agent_id: number
-  agent_name: string
-  platform: 'reddit' | 'twitter'
-  mode: string
-  notice: string
-  prompt: string
-  response: string
-  response_body: string
-  source_action_count: number
-  timestamp: string
-}
+const MOCK_AGENTS = MIROFISH_AGENT_REGISTRY.map(({ agent_id, node_id, name }) => ({ agent_id, node_id, name: name.zh }))
+type StoredInterview = SimulationInterviewResult & { simulation_id: string }
 
 const delay = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms))
 
@@ -74,7 +28,7 @@ function sendJson(res: ServerResponse, status: number, payload: unknown) {
   res.end(JSON.stringify(payload))
 }
 
-function createHandler() {
+function createHandler(simulationId: string) {
   const interviewHistory: StoredInterview[] = []
 
   return async (req: IncomingMessage, res: ServerResponse) => {
@@ -90,7 +44,7 @@ function createHandler() {
         const reviewMatch = path.match(/^\/api\/profiles\/simulation\/([^/]+)\/review$/)
         if (reviewMatch) {
           const simId = decodeURIComponent(reviewMatch[1])
-          if (simId !== DEFAULT_SIMULATION_ID) {
+          if (simId !== simulationId) {
             return sendJson(res, 404, { success: false, error: `未找到仿真实例：${simId}` })
           }
           return sendJson(res, 200, {
@@ -115,7 +69,7 @@ function createHandler() {
       if (!simId) {
         return sendJson(res, 400, { success: false, error: '缺少必填参数 simulation_id' })
       }
-      if (simId !== DEFAULT_SIMULATION_ID) {
+      if (simId !== simulationId) {
         return sendJson(res, 404, { success: false, error: `未找到仿真实例：${simId}` })
       }
 
@@ -136,7 +90,7 @@ function createHandler() {
         const markdown = [
           `### 推演报告分析（本地 Mock · 第 ${turnNumber} 轮）`,
           '',
-          `针对问题「**${message}**」，基于报告 \`${reportId || DEFAULT_REPORT_ID}\` 与历史上下文（${history.length} 条记录），核心结论如下：`,
+          `针对问题「**${message}**」，基于报告 \`${reportId}\` 与历史上下文（${history.length} 条记录），核心结论如下：`,
           '',
           '- **关键风险**：霍尔木兹海峡与红海通道受阻叠加空域绕飞，迪拜与利雅得中心仓缓冲库存面临下探风险。',
           '- **推荐方案**：优先激活 **富查伊拉湾外短驳** 与 **塞拉莱—利雅得跨境陆运**，并对 P1 非带电 SKU 保障绕飞全货机舱位。',
@@ -241,17 +195,17 @@ function createHandler() {
   }
 }
 
-export function mirofishMockApi(): Plugin {
-  const handler = createHandler()
+export function mirofishMockApi(simulationId = archiveDefaults.simulationId): Plugin {
+  const handler = createHandler(simulationId)
   return {
     name: 'mirofish-local-mock-api',
     configureServer(server) {
-      server.middlewares.use('/api/mirofish', (req, res) => {
+      server.middlewares.use(agentProxyBase, (req, res) => {
         void handler(req, res)
       })
     },
     configurePreviewServer(server) {
-      server.middlewares.use('/api/mirofish', (req, res) => {
+      server.middlewares.use(agentProxyBase, (req, res) => {
         void handler(req, res)
       })
     },

@@ -1,24 +1,24 @@
-import { defineConfig, loadEnv, type ProxyOptions } from 'vite'
+import { defineConfig, type ProxyOptions } from 'vite'
+import { loadStudioConfig } from './server/config.mjs'
 import react from '@vitejs/plugin-react'
+import { agentProxyBase } from './src/contracts/archive'
 import { laneApi } from './scripts/lane-api'
 import { mirofishMockApi } from './scripts/mirofish-mock-api'
 import tailwindcss from '@tailwindcss/vite'
 
 export default defineConfig(({ mode }) => {
-  const { MULTIMODAL_ROUTER_URL } = loadEnv(mode, process.cwd(), 'MULTIMODAL_ROUTER_')
-  const { MIROFISH_AGENT_URL } = loadEnv(mode, process.cwd(), 'MIROFISH_')
-  const mirofishTarget = MIROFISH_AGENT_URL?.trim()
+  const { env, routerTarget, agentTarget: mirofishTarget, files } = loadStudioConfig(process.cwd(), mode)
 
   const proxy: Record<string, ProxyOptions> = {
     '^/api/router/v1/(?:nodes|routes(?:/compare)?|model/params)(?:\\?|$)': {
-      target: MULTIMODAL_ROUTER_URL || 'http://127.0.0.1:4180',
+      target: routerTarget,
       changeOrigin: true,
       rewrite: (path: string) => path.replace(/^\/api\/router/, ''),
     },
   }
 
   if (mirofishTarget) {
-    proxy['/api/mirofish'] = {
+    proxy[agentProxyBase] = {
       target: mirofishTarget,
       changeOrigin: true,
       timeout: 180_000,
@@ -31,14 +31,20 @@ export default defineConfig(({ mode }) => {
     plugins: [
       react(),
       tailwindcss(),
-      laneApi(),
-      ...(mirofishTarget ? [] : [mirofishMockApi()]),
+      laneApi(files.lanes),
+      ...(mirofishTarget ? [] : [mirofishMockApi(env.VITE_MIROFISH_SIMULATION_ID?.trim() || undefined)]),
     ],
+    optimizeDeps: {
+      include: [
+        'three',
+        'three/examples/jsm/controls/OrbitControls.js',
+        'three/examples/jsm/renderers/CSS2DRenderer.js',
+      ],
+    },
     build: {
       rollupOptions: {
         output: {
           manualChunks(id) {
-            if (id.endsWith('/data/internal/lanes.json')) return 'lane-catalog'
             if (id.endsWith('/src/generated/referenceBundle.json')) return 'supply-reference'
             if (id.endsWith('/three/build/three.core.js')) return 'three-core'
           },

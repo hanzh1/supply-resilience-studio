@@ -259,6 +259,18 @@ describe('mirofishAgentApi', () => {
     })
   })
 
+  it('surfaces a timeout without switching backends', async () => {
+    const fetchImpl = vi.fn<typeof fetch>((_, init) => new Promise((_, reject) => {
+      const signal = init!.signal!
+      signal.addEventListener('abort', () => reject(signal.reason), { once: true })
+    }))
+    const client = new MirofishAgentClient({ fetchImpl, retryDelaysMs: [] })
+    await expect(client.reportChat({ message: 'test', chat_history: [] }, { timeoutMs: 5 }))
+      .rejects.toMatchObject({ retryable: true, cause: { name: 'TimeoutError' } })
+    expect(fetchImpl).toHaveBeenCalledTimes(1)
+    expect(fetchImpl.mock.calls[0][0]).toBe('/api/mirofish/api/report/chat')
+  })
+
   it('sends integer agent_id, explicit platform, timeout, and no chat_history for interviews', async () => {
     const timeoutSpy = vi.spyOn(AbortSignal, 'timeout')
     let sentBody: Record<string, unknown> = {}
