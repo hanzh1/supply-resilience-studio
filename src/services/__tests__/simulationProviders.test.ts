@@ -21,7 +21,14 @@ describe('simulation sources', () => {
     const [first, second] = await Promise.all([load(), load()])
     expect(first).toBe(second)
     expect(first.impactReport).toBeNull()
-    expect(read).toHaveBeenCalledTimes(12)
+    expect(read).toHaveBeenCalledTimes(10)
+    expect(read.mock.calls.slice(5).map(([url]) => url)).toEqual([
+      '/files/evidence.json',
+      '/files/graph.json',
+      '/files/snapshot.json',
+      '/files/overlay.json',
+      '/files/report.md',
+    ])
   })
 
   it('relinks a loaded graph to the current lane catalog without touching the original graph', async () => {

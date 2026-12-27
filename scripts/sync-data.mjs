@@ -4,11 +4,12 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildLaneGeometries } from './build-lane-geometries.mjs';
 import { loadStudioConfig } from '../server/config.mjs';
-import { resolveMirofishInputs } from './resolve-mirofish-inputs.mjs';
+import { readBusinessFile, readMirofishInputs } from './read-data.mjs';
+import { mirofishFiles } from '../src/contracts/mirofishDataset.mjs';
 
 const studio = fileURLToPath(new URL('..', import.meta.url));
 const modeIndex = process.argv.indexOf('--mode');
-const { compiled, env, files: inputs } = loadStudioConfig(studio, modeIndex < 0 ? 'development' : process.argv[modeIndex + 1]);
+const { compiled, sources: selected, files: inputs, mirofishDir } = loadStudioConfig(studio, modeIndex < 0 ? 'development' : process.argv[modeIndex + 1]);
 const output = join(studio, 'public/data');
 const generated = join(studio, 'src/generated');
 const graphFile = join(compiled, 'graph.json');
@@ -19,31 +20,26 @@ const official = join(data, 'official');
 const anchorBytes = readFileSync(join(official, 'anchors.json'));
 const regionBytes = readFileSync(join(official, 'regions.json'));
 const countries = readFileSync(join(official, 'countries.geojson'));
-const siteBytes = readFileSync(inputs.sites);
-const laneBytes = readFileSync(inputs.lanes);
-const laneRevision = inputs.lanes === join(data, 'internal/lanes.json')
-  ? 'mea' // Preserve existing browser edits for the tracked catalog.
-  : createHash('sha256').update(laneBytes).digest('hex').slice(0, 16);
-const customAnchorFile = inputs.customAnchors;
-const customAnchorBytes = existsSync(customAnchorFile) ? readFileSync(customAnchorFile) : Buffer.alloc(0);
+const { sites, lanes, customAnchors, news, sources, scenario } = Object.fromEntries(
+  Object.entries(inputs).map(([role, path]) => [role, readBusinessFile(role, path)])
+);
+const laneRevision = createHash('sha256')
+  .update(JSON.stringify([selected.catalog, sites, lanes, customAnchors]))
+  .digest('hex').slice(0, 16);
 const localized = (name, id) => ({ zh: name?.zh || name?.en || id, en: name?.en || name?.zh || id });
 
-const mirofish = resolveMirofishInputs(studio, env);
-const scenario = readJson(inputs.scenario);
-const news = readJson(inputs.news);
-const sources = readJson(inputs.sources);
+const mirofish = readMirofishInputs(mirofishDir);
 const scenarioBundle = JSON.stringify({ scenario, news, sources });
-console.log(`MiroFish dataset: ${mirofish.source}, report=${mirofish.reportFilename ?? 'none'}; lanes=${inputs.lanes}; news=${inputs.news}`);
+console.log('Studio data sources:', selected);
 
 const hash = createHash('sha256');
 for (const bytes of [
   readFileSync(fileURLToPath(import.meta.url)),
-  readFileSync(fileURLToPath(new URL('./resolve-mirofish-inputs.mjs', import.meta.url))),
+  readFileSync(fileURLToPath(new URL('./read-data.mjs', import.meta.url))),
   readFileSync(fileURLToPath(new URL('./build-lane-geometries.mjs', import.meta.url))),
   readFileSync(graphFile), Buffer.from(scenarioBundle),
-  anchorBytes, regionBytes, countries, siteBytes, laneBytes, Buffer.from(laneRevision), customAnchorBytes,
-  Buffer.from(JSON.stringify(mirofish.dataset)),
-  mirofish.reportBytes, Buffer.from(mirofish.reportFilename ?? ''),
+  anchorBytes, regionBytes, countries,
+  Buffer.from(JSON.stringify({ selected, sites, lanes, customAnchors, mirofishFiles, mirofish })),
 ]) {
   hash.update(createHash('sha256').update(bytes).digest());
 }
@@ -60,13 +56,11 @@ if (existsSync(indexFile) && existsSync(bundleFile) && existsSync(scenarioFile))
 }
 
 const anchorsById = new Map(JSON.parse(anchorBytes).map(anchor => [anchor.id, anchor]));
-for (const anchor of JSON.parse(customAnchorBytes.toString('utf8').trim() || '[]')) {
+for (const anchor of customAnchors) {
   anchorsById.set(anchor.id, anchor);
 }
 const anchors = [...anchorsById.values()];
 const regions = JSON.parse(regionBytes);
-const sites = JSON.parse(siteBytes);
-const lanes = JSON.parse(laneBytes);
 
 const graph = readJson(graphFile);
 const files = [];
@@ -87,7 +81,7 @@ function writeAtomic(file, content) {
 }
 
 writeAtomic(bundleFile, JSON.stringify({
-  meta: { source: 'studio-local-data', laneRevision, totalAnchors: anchors.length, totalLanes: lanes.length },
+  meta: { source: selected.catalog, laneRevision, totalAnchors: anchors.length, totalLanes: lanes.length },
   anchors: Object.fromEntries(anchors.map(({ id, kind, name, lon, lat, region, codes }) => [id, { id, kind, name: localized(name, id), lon: lon ?? null, lat: lat ?? null, region: region ?? null, codes: codes ?? {} }])),
   lanes,
   sites: sites.map(({ id, anchor, name, granularity }) => ({ id, anchor, name: localized(name, id), granularity })),
@@ -95,15 +89,13 @@ writeAtomic(bundleFile, JSON.stringify({
 }));
 
 writeAtomic(scenarioFile, scenarioBundle);
-const { evidence: evidenceJson, graph: graphJson, snapshot: snapshotJson, overlay: overlayJson } = mirofish.dataset;
-const reportContent = mirofish.reportPath ? mirofish.reportBytes.toString('utf8') : '';
-const reportFilename = reportContent.trim() ? mirofish.reportFilename : null;
-writeAsset('mirofish/evidence.json', evidenceJson);
-writeAsset('mirofish/graph.json', graphJson);
-writeAsset('mirofish/snapshot.json', snapshotJson);
-writeAsset('mirofish/studio-overlay.json', overlayJson);
-writeAsset('mirofish/report.md', reportContent);
-writeAsset('mirofish/report-meta.json', { filename: reportFilename });
+for (const [role, filename] of Object.entries(mirofishFiles)) {
+  const value = mirofish[role] ?? (role === 'report' ? '' : {});
+  writeAsset(`mirofish/${filename}`, value);
+}
+// Vite copies all of public/ to dist. Retire obsolete generated files on upgrade.
+rmSync(join(output, 'mirofish/studio-overlay.json'), { force: true });
+rmSync(join(output, 'mirofish/report-meta.json'), { force: true });
 rmSync(join(generated, 'worldGeo.json'), { force: true });
 writeAsset('countries.geojson', countries.toString('utf8'));
 // The canvas needs no feature metadata. Serve its projection as compressible JSON.

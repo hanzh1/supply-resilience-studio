@@ -15,7 +15,7 @@
    - **3A. 路径推演 (Multimodal Route Optimization)**: Affected OD shortcuts, searchable endpoints and via stops, transport modes, avoidance filters, and objective selector. Displays multimodal leg geometry, dashed affected baselines, clipped airspace crossings, a draggable bottom-left route details card, and a collapsible mode/detail comparison table.
    - **3B. 节点推演 (Node & Warehouse Planning)**: Evaluates warehouse DOS and chokepoint exposure with 4 toggleable **What-If Node Strategies** (Salalah overflow hub, Fujairah east-coast relay, Jeddah Red Sea buffer, Durban/Johannesburg forward buffer), live Before/After resilience score, capped stockout risk reduction (`-85%` max), SLA, ROI, payback period, and JSON export of simulation inputs, adopted routes, and estimated results.
 4. **全球航网 (Network Atlas)**:
-   - Full-width Canvas for exploring clustered global nodes, toggling network layers (`air`, `land`, `sea`, `road`, `airspace`, `fir`), and configuring business OD lanes (`data/internal/lanes.json` in dev mode or browser `localStorage` + JSON export in static builds).
+   - Full-width Canvas for exploring clustered global nodes, toggling network layers (`air`, `land`, `sea`, `road`, `airspace`, `fir`), and configuring business OD lanes (`data/<CATALOG_SOURCE>/catalog/lanes.json` in dev mode or browser `localStorage` + JSON export in static builds).
 5. **Global Copilot AI Drawer (`src/components/CopilotPanel.tsx`)**:
    - Docked right-hand drawer (`400px` wide, `340px` at `<=1440px`) across all stages with rule/template-based contextual replies, `@entity` chips, and executable UI actions.
 

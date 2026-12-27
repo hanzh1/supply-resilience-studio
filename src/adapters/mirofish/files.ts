@@ -1,4 +1,4 @@
-import { validateDataset } from '../../contracts/mirofishDataset.mjs'
+import { mirofishFiles, validateDataset } from '../../contracts/mirofishDataset.mjs'
 import type { ImpactReportDocument } from '../../types'
 import type { MirofishDatasetInput } from '../../services/mirofishAdapter'
 
@@ -30,16 +30,15 @@ export async function readMirofishFiles(
       throw new Error(`MiroFish ${file}: invalid JSON`)
     }
   }
-  const [evidence, graph, snapshot, overlay, content, meta] = await Promise.all([
-    json('evidence.json'),
-    json('graph.json'),
-    json('snapshot.json'),
-    json('studio-overlay.json', true),
-    read('report.md', true),
-    json('report-meta.json', true),
+  const [evidence, graph, snapshot, overlay, content] = await Promise.all([
+    json(mirofishFiles.evidence),
+    json(mirofishFiles.graph),
+    json(mirofishFiles.snapshot),
+    json(mirofishFiles.overlay, true),
+    read(mirofishFiles.report, true),
   ])
   validateDataset({ evidence, graph, snapshot })
-  const impactReport = content?.trim() ? { filename: meta?.filename || 'report.md', content } : null
+  const impactReport = content?.trim() ? { filename: mirofishFiles.report, content } : null
   return { evidence, graph, snapshot, overlay: overlay ?? {}, impactReport }
 }
 

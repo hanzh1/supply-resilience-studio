@@ -1,5 +1,5 @@
 /**
- * Precompute real geographic geometries for every path in data/internal/lanes.json
+ * Precompute real geographic geometries for every path in the selected lane catalog
  * using the local multimodal-router compiled graph (marnet vertices/edges, nodes).
  *
  * Output is keyed by path.id:

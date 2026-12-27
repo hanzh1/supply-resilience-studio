@@ -2,45 +2,61 @@ import { existsSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { loadEnv } from 'vite'
 
-export function dataSource(value, key) {
-  const source = value?.trim() || 'auto'
-  if (!['auto', 'local', 'mock'].includes(source)) throw new Error(`${key} must be auto, local or mock`)
+function dataSource(env, key) {
+  const source = env[key]?.trim() ?? 'mock'
+  if (source !== 'local' && source !== 'mock') throw new Error(`${key} must be local or mock`)
   return source
 }
 
 // Node-only configuration. Never serialize the environment or proxy targets to the browser.
 export function loadStudioConfig(root, mode = 'development') {
-  const env = loadEnv(mode, root, ['MULTIMODAL_', 'MIROFISH_', 'RISK_', 'VITE_'])
+  const env = loadEnv(mode, root, [
+    'MULTIMODAL_',
+    'MIROFISH_',
+    'RISK_SOURCE',
+    'CATALOG_SOURCE',
+    'SCENARIO_SOURCE',
+    'VITE_',
+  ])
   const router = resolve(root, env.MULTIMODAL_ROUTER_DIR || '../multimodal-router')
   const compiled = env.MULTIMODAL_COMPILED_DIR
     ? resolve(root, env.MULTIMODAL_COMPILED_DIR)
     : join(router, existsSync(join(router, 'var/compiled/graph.json')) ? 'var/compiled' : 'data/compiled')
 
-  const data = join(root, 'data')
-  function file(name, baseline, source = 'auto') {
-    const local = join(data, 'local', name)
-    return source === 'local' || (source === 'auto' && existsSync(local)) ? local : join(data, baseline)
+  const obsolete = Object.keys(env).filter((key) => /^MIROFISH_(DATA_DIR|.*_FILE)$/.test(key))
+  if (obsolete.length)
+    throw new Error(`Remove ${obsolete.join(', ')} and migrate files per data/MIGRATION.md`)
+
+  const sources = {
+    catalog: dataSource(env, 'CATALOG_SOURCE'),
+    risk: dataSource(env, 'RISK_SOURCE'),
+    scenario: dataSource(env, 'SCENARIO_SOURCE'),
+    mirofish: dataSource(env, 'MIROFISH_DATA_SOURCE'),
   }
+  const data = join(root, 'data')
+  const catalog = join(data, sources.catalog, 'catalog')
+  const risk = join(data, sources.risk, 'risk')
   const gateway = env.VITE_MIROFISH_BASE_URL?.trim()
   const catalogSource = env.VITE_MIROFISH_CATALOG_SOURCE?.trim() || (gateway ? 'gateway' : 'files')
   if (!['gateway', 'files'].includes(catalogSource))
     throw new Error('VITE_MIROFISH_CATALOG_SOURCE must be files or gateway')
   if (catalogSource === 'gateway' && !gateway)
     throw new Error('Gateway catalog requires VITE_MIROFISH_BASE_URL')
-  const risk = dataSource(env.RISK_SOURCE, 'RISK_SOURCE')
   return {
     env,
+    sources,
+    mirofishDir: join(data, sources.mirofish, 'mirofish'),
     compiled,
     catalogSource,
     routerTarget: env.MULTIMODAL_ROUTER_URL?.trim() || 'http://127.0.0.1:4180',
     agentTarget: env.MIROFISH_AGENT_URL?.trim(),
     files: {
-      lanes: file('catalog/lanes.json', 'internal/lanes.json'),
-      sites: file('catalog/sites.json', 'internal/sites.json'),
-      customAnchors: file('catalog/custom-anchors.json', 'internal/custom-anchors.json'),
-      news: file('risk/recent-news.json', 'demo/recent-news.json', risk),
-      sources: file('risk/newsSources.json', 'config/newsSources.json', risk === 'mock' ? 'mock' : 'auto'),
-      scenario: file('scenario.json', 'demo/scenario.json'),
+      lanes: join(catalog, 'lanes.json'),
+      sites: join(catalog, 'sites.json'),
+      customAnchors: join(catalog, 'custom-anchors.json'),
+      news: join(risk, 'recent-news.json'),
+      sources: join(risk, 'newsSources.json'),
+      scenario: join(data, sources.scenario, 'scenario.json'),
     },
   }
 }

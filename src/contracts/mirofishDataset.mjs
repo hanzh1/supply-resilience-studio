@@ -1,3 +1,11 @@
+export const mirofishFiles = {
+  evidence: 'evidence.json',
+  graph: 'graph.json',
+  snapshot: 'snapshot.json',
+  overlay: 'overlay.json',
+  report: 'report.md',
+}
+
 /** @param {string} ref */
 export function stripEvidencePrefix(ref, packageSha256 = '') {
   if (!packageSha256) return ref

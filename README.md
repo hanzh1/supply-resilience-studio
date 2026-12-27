@@ -60,11 +60,18 @@ Open `http://127.0.0.1:5178` (listens on `0.0.0.0:5178` by default for LAN demo 
 
 ### 数据来源和内网接入
 
-日常数据放在 Git 忽略的 `data/local/`。已有的 `data/demo/mirofish/local/` 继续生效。外网没有内网文件时可以直接启动，按能力使用仓库里的样例。文件来源、推演引擎、问答服务和 Router 各自独立。
+**内网升级前先看[文件和 .env.local 迁移清单](data/MIGRATION.md)**，尤其是旧目录中的航线和 MiroFish 三文件。
 
-- 运行 `npm run doctor` 检查配置、输入路径和三文件引用。加 `-- --online` 可探测已配置的上游。检查生产模式输入用 `npm run doctor -- --mode production`。
-- 在 `.env.local` 中按需配置 [环境变量](.env.example)。明确设为 `local` 后缺少数据会报错。临时使用样例可设置 `MIROFISH_DATA_SOURCE=mock` 或 `RISK_SOURCE=mock`。
-- 详见 [数据目录与切换规则](data/README.md)。切换文件路径或环境后重启开发服务，静态发布重新构建。静态 MiroFish 文件可以整组替换。
+`data/official/` 放公共基准，`data/mock/` 放仓库样例，`data/local/` 放内网数据。后两者使用相同的文件名。外网零配置启动，内网在 [环境配置](.env.example) 中为所需组明确选择 `local`。
+
+| 数据组 | 来源变量 |
+| --- | --- |
+| 站点、航线、自定义锚点 | `CATALOG_SOURCE` |
+| 风险快照、新闻来源 | `RISK_SOURCE` |
+| 情景、库存和策略 | `SCENARIO_SOURCE` |
+| 证据、图谱、人设、可选映射和报告 | `MIROFISH_DATA_SOURCE` |
+
+每组只接受 `local` 和 `mock`，默认 `mock`。详见[数据目录与切换规则](data/README.md)。运行 `npm run doctor` 检查文件、引用和航线写入路径，加 `-- --online` 可探测上游。
 
 | 维护内容 | 入口 |
 | --- | --- |
@@ -104,13 +111,13 @@ Node pickers use the Router’s `GET /v1/nodes` search. Studio sends route queri
 
 Vite dev and preview forward `/api/router/v1/nodes` and `/api/router/v1/routes/compare` to `http://127.0.0.1:4180` by default. Set `MULTIMODAL_ROUTER_URL` in the Studio server environment or its Vite `.env` file to use another upstream. When serving `dist` on a static host, forward both paths to the Router with the `/api/router` prefix removed, or build with `VITE_MULTIMODAL_ROUTER_BASE_URL` set to a browser-accessible Router base URL. Use HTTPS for a cross-origin Router when serving Studio over HTTPS.
 
-`data/official/` holds the static geographic baseline, `data/internal/` holds sites, lanes and custom anchors, and `data/config/` holds news source defaults. See the [data maintenance guide](data/README.md) for asset ownership and production integration.
+The [data maintenance guide](data/README.md) describes the geographic baseline and the four independently selectable input groups.
 
 `npm run data:sync` generates the business reference and scenario bundles in `src/generated/` and publishes the country GeoJSON, Router node catalog, map layers, and MiroFish JSONs under `public/data/`. Both output directories are Git-ignored. Dev, typecheck, and build run the sync automatically. The sync reads local files, so the Router service only needs to run for live node search and route queries.
 
 Set `MULTIMODAL_ROUTER_DIR` to override the Router checkout or `MULTIMODAL_COMPILED_DIR` to use the compiled graph matching the deployed Router.
 
-Studio reads and writes `data/local/catalog/lanes.json` when present and otherwise uses `data/internal/lanes.json`. Use Network Atlas to review an OD, edit ordered anchors and path roles, or add a Router candidate. Saving in Vite dev mode writes the catalog and refreshes Risk Intelligence. In a static build, saved edits stay in the current browser and can be exported as `lanes.json`.
+Studio reads and writes `data/<CATALOG_SOURCE>/catalog/lanes.json`. Use Network Atlas to review an OD, edit ordered anchors and path roles, or add a Router candidate. Saving in Vite dev mode writes the catalog and refreshes Risk Intelligence. In a static build, saved edits stay in the current browser and can be exported as `lanes.json`.
 
 ### MiroFish simulation provider
 
