@@ -9,7 +9,7 @@ import {
   useMapResource,
   useRouteParamOverrides,
 } from '../../services/multimodalDataService'
-import { evaluateBusinessLane } from '../../services/businessBackupEvaluation'
+import { evaluateBusinessLane, type RouteObjective } from '../../services/businessBackupEvaluation'
 
 const empty: never[] = []
 const fetchSpaces = () => multimodalDataService.layer('airspace')
@@ -23,6 +23,7 @@ function routeMatchesModes(mode: RouteMode, modes: readonly RoutingMode[]): bool
 
 export function useRoutePlanning(state: AppState) {
   const { language } = state
+  const [objective, setObjective] = useState<RouteObjective>('balanced')
   const { catalog, nodes, ids, byId, rememberNodes: remember } = useGraphNodes('search-first')
   const spaces = useMapResource(fetchSpaces)
   const laneGeometries = useMapResource(multimodalDataService.laneGeometries)
@@ -40,13 +41,13 @@ export function useRoutePlanning(state: AppState) {
     { keepPreviousData: true, resetKey: viewKey },
   )
   const isFetchingRoutes = Boolean(
-    query.from && query.to && query.modes.length && routesResult && routesResult.load !== fetchRoutes,
+    query.from && query.to && query.modes.length && routesResult?.load !== fetchRoutes,
   )
   const current = planKey(query, state.lanes)
   const avoided = useMemo(() => state.avoidedAnchors.map(ids.router), [state.avoidedAnchors, ids])
-  const routeAvoid = routesResult?.data?.avoid ?? avoided
+  const routeAvoid = !isFetchingRoutes && !routesResult?.error ? routesResult?.data?.avoid ?? avoided : avoided
   const systemRoutes = useMemo<CompareRoute[]>(() => {
-    const raw = routesResult?.data?.routes ?? empty
+    const raw = routesResult?.error ? empty : routesResult?.data?.routes ?? empty
     const filtered = isFetchingRoutes
       ? raw.filter((route) => routeMatchesModes(route.mode, query.modes))
       : raw
@@ -60,10 +61,11 @@ export function useRoutePlanning(state: AppState) {
       compareRole: hasVia ? 'via' : hasAvoid ? 'detour' : 'unchanged',
       signature: routeSignature(route),
     }))
-  }, [routesResult?.data?.routes, isFetchingRoutes, query.modes, query.via.length, routeAvoid.length])
+  }, [routesResult?.error, routesResult?.data?.routes, isFetchingRoutes, query.modes, query.via.length, routeAvoid.length])
   const businessEval = useMemo(
     () =>
       evaluateBusinessLane({
+        objective,
         query,
         lanes: state.lanes,
         nodes,
@@ -76,6 +78,7 @@ export function useRoutePlanning(state: AppState) {
         language,
       }),
     [
+      objective,
       query,
       state.lanes,
       nodes,
@@ -96,6 +99,8 @@ export function useRoutePlanning(state: AppState) {
     return map
   }, [businessRoutes, systemRoutes])
   return {
+    objective,
+    setObjective,
     catalog,
     ids,
     byId,

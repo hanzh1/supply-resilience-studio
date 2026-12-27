@@ -217,7 +217,16 @@ const ROLE_ORDER: Record<RouteRole, number> = {
   primary: 2,
 }
 
+export type RouteObjective = 'balanced' | 'fastest' | 'cheapest'
+
+function compareMetrics(a: CompareRoute, b: CompareRoute, objective: RouteObjective) {
+  const time = a.metrics.transitDays - b.metrics.transitDays
+  const cost = a.metrics.costIndex - b.metrics.costIndex
+  return objective === 'cheapest' ? cost || time : time || cost
+}
+
 export function evaluateBusinessLane({
+  objective = 'fastest',
   query,
   lanes,
   nodes,
@@ -230,6 +239,7 @@ export function evaluateBusinessLane({
   overrides,
   language,
 }: {
+  objective?: RouteObjective
   query: RouteQuery
   lanes: ReferenceLane[]
   nodes: GraphNode[]
@@ -247,9 +257,11 @@ export function evaluateBusinessLane({
   const lane = findMatchingLane(query, lanes, nodes)
 
   const systemDisrupted = systemRoutes ?? comparisonModel?.disruptedRoutes ?? []
-  const bestSystemRoute = [...systemDisrupted].sort(
-    (a, b) => a.metrics.transitDays - b.metrics.transitDays || a.metrics.costIndex - b.metrics.costIndex,
-  )[0]
+  // Balanced follows the Router's order. Keep route IDs and map labels stable across objectives.
+  const ranked = objective === 'balanced'
+    ? systemDisrupted
+    : [...systemDisrupted].sort((a, b) => compareMetrics(a, b, objective))
+  const bestSystemRoute = ranked[0]
 
   if (!lane) {
     return {
@@ -281,12 +293,10 @@ export function evaluateBusinessLane({
     renderedRoutes.map((route) => [route.catalogPathId ?? '', route]),
   )
 
-  const systemByMode = new Map<string, CompareRoute[]>()
+  const bestByMode = new Map<string, CompareRoute>()
   const systemByGatewayKey = new Map<string, CompareRoute>()
-  for (const sysRoute of systemDisrupted) {
-    const list = systemByMode.get(sysRoute.mode) ?? []
-    list.push(sysRoute)
-    systemByMode.set(sysRoute.mode, list)
+  for (const sysRoute of ranked) {
+    if (!bestByMode.has(sysRoute.mode)) bestByMode.set(sysRoute.mode, sysRoute)
     const key = `${sysRoute.mode}|${gatewayKey(sysRoute, laneNodes)}`
     if (!systemByGatewayKey.has(key)) systemByGatewayKey.set(key, sysRoute)
   }
@@ -369,10 +379,7 @@ export function evaluateBusinessLane({
         matchedBusinessBySystemRouteId.set(matchedSys.routeId, { pathId: path.id, role: path.role })
       }
 
-      const sameModeCandidates = systemByMode.get(mode) ?? []
-      const sameModeBest = [...sameModeCandidates].sort(
-        (a, b) => a.metrics.transitDays - b.metrics.transitDays || a.metrics.costIndex - b.metrics.costIndex,
-      )[0]
+      const sameModeBest = bestByMode.get(mode)
       const systemComparisonRoute = sameModeBest ?? bestSystemRoute
       const systemComparisonScope = sameModeBest
         ? 'same-mode'
@@ -427,11 +434,7 @@ export function evaluateBusinessLane({
   const blockedPrimaries = primaries.length - availablePrimaries
   const bestAvailableBackup = [...backups]
     .filter((item) => item.availability === 'available')
-    .sort(
-      (a, b) =>
-        a.route.metrics.transitDays - b.route.metrics.transitDays ||
-        a.route.metrics.costIndex - b.route.metrics.costIndex,
-    )[0]
+    .sort((a, b) => compareMetrics(a.route, b.route, objective))[0]
 
   const backupStatusByMode = new Map<string, { total: number; available: number; blocked: number }>()
   for (const item of backups) {

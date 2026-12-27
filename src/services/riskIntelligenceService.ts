@@ -64,12 +64,6 @@ export function deriveTimelineDates(window: RiskFeedWindow): string[] {
   return dates
 }
 
-export function formatWindowLabel(window: RiskFeedWindow): string {
-  const start = window.start.replace(/-/g, '.')
-  const end = window.end.slice(5).replace(/-/g, '.')
-  return `${start} — ${end}`
-}
-
 export interface RegionRankingEntry {
   id: string
   name: Localized

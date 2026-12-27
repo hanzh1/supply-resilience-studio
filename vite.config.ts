@@ -1,7 +1,5 @@
 import { defineConfig, loadEnv, type ProxyOptions } from 'vite'
 import react from '@vitejs/plugin-react'
-import katex from 'katex'
-import { RISK_FORMULA_TEX } from './src/services/riskScoring'
 import { laneApi } from './scripts/lane-api'
 import { mirofishMockApi } from './scripts/mirofish-mock-api'
 import tailwindcss from '@tailwindcss/vite'
@@ -30,9 +28,6 @@ export default defineConfig(({ mode }) => {
   }
 
   return {
-    define: {
-      __RISK_FORMULA_HTML__: JSON.stringify(katex.renderToString(RISK_FORMULA_TEX)),
-    },
     plugins: [
       react(),
       tailwindcss(),

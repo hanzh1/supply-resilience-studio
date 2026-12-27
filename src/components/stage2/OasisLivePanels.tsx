@@ -108,7 +108,7 @@ export function ReportChatPanel({ lang }: { lang: Language }) {
             {p('轮', 'turns')[lang]}
           </Badge>
           <small className="muted">
-            {p('回复支持 Markdown，会话历史由客户端维护', 'Markdown replies; history held client-side')[lang]}
+            {p('可连续追问，刷新页面后清空对话', 'Markdown replies; history held client-side')[lang]}
           </small>
         </div>
         {messages.length > 0 && (
@@ -337,7 +337,7 @@ export function AgentInterviewPanel({
             </Badge>
           )}
           <small className="muted">
-            {p('界面以对话流展示；每次请求仍为单轮无状态，不向后端传历史', 'Chat stream UI; each request remains stateless without history')[lang]}
+            {p('每次提问独立回答，请在问题中写明背景', 'Chat stream UI; each request remains stateless without history')[lang]}
           </small>
         </div>
         <div className="chip-row">
@@ -361,7 +361,7 @@ export function AgentInterviewPanel({
           <AlertTriangle size={14} />
           <span>
             {p(
-              `本地人设「${unmatchedLocalId}」未与远端角色自动匹配，请在下方手动选择目标角色。`,
+              `本地人设「${unmatchedLocalId}」暂无匹配角色，请在下方选择访谈对象。`,
               `Local persona "${unmatchedLocalId}" did not match a remote agent automatically. Please select one below.`,
             )[lang]}
           </span>
@@ -406,13 +406,13 @@ export function AgentInterviewPanel({
         value={prompt}
         onChange={setPrompt}
         onSend={runInterview}
-        placeholder={p('向选中的远端供应链角色提问…', 'Ask the selected remote supply-chain agent…')[lang]}
+        placeholder={p('向选中的角色提问…', 'Ask the selected remote supply-chain agent…')[lang]}
         busyLabel={p('访谈中…', 'Interviewing…')[lang]}
       >
         {messages.length === 0 ? (
           <p className="muted report-chat-empty">
             {p(
-              '选择角色与平台后向远端供应链 Agent 提问，历次问答将保留在当前对话流中。',
+              '选择角色和平台后开始访谈。',
               'Choose an agent and platform to ask questions; Q&A items stay in the conversation stream.',
             )[lang]}
           </p>

@@ -11,7 +11,7 @@ import {
   Shield,
   X,
 } from 'lucide-react'
-import { anchors, countryDestinationName, laneLabel, topLanes } from '../../services/scenarioCatalog'
+import { anchors, countryDestinationName, laneLabel } from '../../services/scenarioCatalog'
 import { nodeName } from '../../services/multimodalDataService'
 import {
   decisionSignature,
@@ -57,11 +57,10 @@ export function RouteLab({ state, setLane, setRouteSelection, toggleAvoid, adopt
     zh = language === 'zh'
   const t = translator(language)
   const {
-    catalog, ids, byId, remember, spaces, query, viewKey, current, overrides,
+    objective, setObjective, catalog, ids, byId, remember, spaces, query, viewKey, current, overrides,
     avoided, routeAvoid, routesResult, isFetchingRoutes, systemRoutes,
     businessRoutes, businessEval, badgeByRouteId, retry,
   } = useRoutePlanning(state)
-  const [objective, setObjective] = useState<'balanced' | 'fastest' | 'cheapest'>('balanced')
   const [compareTab, setCompareTab] = useState<CompareTab>('business')
   const [showBusiness, setShowBusiness] = useState(true)
   const [showSystem, setShowSystem] = useState(true)
@@ -69,7 +68,10 @@ export function RouteLab({ state, setLane, setRouteSelection, toggleAvoid, adopt
   const [colorBy, setColorBy] = useState<'source' | 'mode'>('source')
   const [hoveredRouteId, setHoveredRouteId] = useState<string | null>(null)
   const [showAirspaces, setShowAirspaces] = useState(false)
-  const [active, setActive] = useState<{ key: string; id: string }>()
+  const [active, setActive] = useState<{ key: string; id: string } | undefined>(() => {
+    const saved = state.adoptedRoutes[current]
+    return saved ? { key: viewKey, id: saved.option.routeId } : undefined
+  })
   const [activeLeg, setActiveLeg] = useState<MapHit['leg']>()
   const [viaOpen, setViaOpen] = useState(false)
   const [avoidType, setAvoidType] = useState<AvoidType>('all')
@@ -84,26 +86,17 @@ export function RouteLab({ state, setLane, setRouteSelection, toggleAvoid, adopt
     () => [...visibleSystemRoutes, ...visibleBusinessRoutes],
     [visibleSystemRoutes, visibleBusinessRoutes],
   )
-  const matchingVia = query.via.length ? visibleSystemRoutes.filter((route) => route.compareRole === 'via') : []
-  const visibleCandidates = visibleSystemRoutes.filter((route) => matchesRouteQuery(route, query))
-  const objectivePick =
-    objective === 'balanced'
-      ? undefined
-      : [...visibleCandidates].sort((a, b) =>
-          objective === 'fastest'
-            ? a.metrics.transitDays - b.metrics.transitDays
-            : a.metrics.costIndex - b.metrics.costIndex,
-        )[0]
+  const recommended = showSystem ? businessEval.bestSystemRoute : undefined
   const selected =
     activeBusinessRoute ??
     activeSystemRoute ??
-    objectivePick ??
-    matchingVia[0] ??
-    visibleSystemRoutes.find((route) => route.routeId === state.adoptedRoutes[current]?.option.routeId) ??
-    visibleBusinessRoutes.find((route) => route.routeId === state.adoptedRoutes[current]?.option.routeId) ??
-    visibleSystemRoutes[0] ??
-    visibleBusinessRoutes.find((route) => route.businessMeta?.availability === 'available') ??
+    recommended ??
+    (showBusiness ? businessEval.bestAvailableBackup?.route : undefined) ??
     visibleBusinessRoutes[0]
+  const primary = selected && !query.via.length
+    ? businessEval.primaries.filter(item => item.mode === selected.mode && item.route.legs.length)
+        .sort((a, b) => a.route.metrics.transitDays - b.route.metrics.transitDays)[0]
+    : undefined
   const focusedId = hoveredRouteId ?? selected?.routeId
   const pairedRouteId = useMemo(() => {
     if (!focusedId) return undefined
@@ -127,6 +120,8 @@ export function RouteLab({ state, setLane, setRouteSelection, toggleAvoid, adopt
     [mapRoutes, focusedId, pairedRouteId, selected?.routeId, hoveredRouteId, language, badgeByRouteId, colorBy, focusMode],
   )
   const select = (id: string) => {
+    if (businessRoutes.some(route => route.routeId === id)) setShowBusiness(true)
+    if (systemRoutes.some(route => route.routeId === id)) setShowSystem(true)
     setActive({ key: viewKey, id })
     setActiveLeg(undefined)
     setHideCard(false)
@@ -146,9 +141,7 @@ export function RouteLab({ state, setLane, setRouteSelection, toggleAvoid, adopt
   const selectedBlockerRefSet = new Set(selectedBlockers.map((b) => ids.reference(b.id)))
   const selectedBlockerRouterSet = new Set(selectedBlockers.map((b) => ids.router(b.id)))
   const { laneIds } = useRiskSelection(state)
-  const priority = [
-    ...new Set([...laneIds, ...topLanes]),
-  ].filter((id) => state.lanes.some((lane) => lane.id === id))
+  const priority = laneIds.filter(id => state.lanes.some(lane => lane.id === id))
   const baseMarkers: MapOverlay[] = (selected?.waypoints ?? [])
     .filter((waypoint) => waypoint.type !== 'airspace' && !/^AS_/.test(waypoint.id))
     .map((waypoint) => {
@@ -252,6 +245,7 @@ export function RouteLab({ state, setLane, setRouteSelection, toggleAvoid, adopt
   const validEndpoints = Boolean(query.from && query.to)
   const noVia = Boolean(!isFetchingRoutes && query.via.length && routesResult?.data && !routesResult.data.routes.length)
   const mapStatus =
+    (isFetchingRoutes && routesResult?.data ? (zh ? '正在更新，暂时显示上次路线' : 'Updating, showing previous routes') : undefined) ??
     routesResult?.error ??
     spaces?.error ??
     catalog?.error ??
@@ -276,13 +270,7 @@ export function RouteLab({ state, setLane, setRouteSelection, toggleAvoid, adopt
               ? '没有满足指定中转点的可用路径'
               : 'No route serves the selected stops'
             : !systemRoutes.length
-              ? isFetchingRoutes
-                ? zh
-                  ? '正在计算路径…'
-                  : 'Calculating routes…'
-                : zh
-                  ? '此条件下没有可用路径'
-                  : 'No routes match these settings'
+              ? zh ? '此条件下没有可用路径' : 'No routes match these settings'
               : undefined)
   return (
     <div className="decision-layout route-lab">
@@ -406,6 +394,25 @@ export function RouteLab({ state, setLane, setRouteSelection, toggleAvoid, adopt
           </div>
         </section>
         <section className="side-section">
+          <h2>{t('objective')}</h2>
+          <select
+            aria-label={t('objective')}
+            value={objective}
+            onChange={(event) => {
+              setObjective(event.target.value as typeof objective)
+              setActive(undefined)
+              setActiveLeg(undefined)
+              setHideCard(false)
+            }}
+          >
+            {(['balanced', 'fastest', 'cheapest'] as const).map((value) => (
+              <option key={value} value={value}>
+                {t(value)}
+              </option>
+            ))}
+          </select>
+        </section>
+        <section className="side-section">
           <h2>
             <Shield size={15} />
             {t('avoid')}
@@ -439,25 +446,6 @@ export function RouteLab({ state, setLane, setRouteSelection, toggleAvoid, adopt
               </button>
             ))}
           </div>
-        </section>
-        <section className="side-section">
-          <h2>{t('objective')}</h2>
-          <select
-            aria-label={t('objective')}
-            value={objective}
-            onChange={(event) => {
-              setObjective(event.target.value as typeof objective)
-              setActive(undefined)
-              setActiveLeg(undefined)
-              setHideCard(false)
-            }}
-          >
-            {(['balanced', 'fastest', 'cheapest'] as const).map((value) => (
-              <option key={value} value={value}>
-                {t(value)}
-              </option>
-            ))}
-          </select>
         </section>
       </aside>
       <div className="decision-main">
@@ -509,7 +497,7 @@ export function RouteLab({ state, setLane, setRouteSelection, toggleAvoid, adopt
             spaces={visibleSpaces}
             showSpaces={showAirspaces}
             avoid={routeAvoid}
-            height={490}
+            height={462}
             fitPoints={fitPoints}
             fitKey={viewKey}
             onHit={(hit) => {
@@ -576,6 +564,8 @@ export function RouteLab({ state, setLane, setRouteSelection, toggleAvoid, adopt
             {selected && !hideCard && (
               <SelectedRouteCard
                 route={selected}
+                baseline={primary?.route}
+                replacing={Boolean(state.adoptedRoutes[current])}
                 badge={badgeByRouteId.get(selected.routeId)}
                 leg={selected.legs.find((leg) => leg === activeLeg)}
                 language={language}
@@ -585,7 +575,7 @@ export function RouteLab({ state, setLane, setRouteSelection, toggleAvoid, adopt
                   decisionSignature(state.adoptedRoutes[current].option) === decisionSignature(selected),
                 )}
                 close={() => setHideCard(true)}
-                adopt={matchesRouteQuery(selected, query) ? () => adopt(query, selected) : undefined}
+                adopt={!isFetchingRoutes && matchesRouteQuery(selected, query) ? () => adopt(query, selected) : undefined}
               />
             )}
             {selected && hideCard && (
@@ -655,6 +645,8 @@ export function RouteLab({ state, setLane, setRouteSelection, toggleAvoid, adopt
         </section>
         {(routesResult?.data || businessEval.lane) && (
           <RouteComparison
+            objective={objective}
+            updating={isFetchingRoutes}
             systemRoutes={systemRoutes}
             businessEval={businessEval}
             hasModesSelected={query.modes.length > 0}

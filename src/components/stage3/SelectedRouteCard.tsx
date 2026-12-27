@@ -15,6 +15,8 @@ import { roleLabel } from './RouteComparison'
 
 export function SelectedRouteCard({
   route,
+  baseline,
+  replacing,
   badge,
   leg,
   language,
@@ -24,6 +26,8 @@ export function SelectedRouteCard({
   adopt,
 }: {
   route: CompareRoute
+  baseline?: CompareRoute
+  replacing: boolean
   badge?: string
   leg?: Leg
   language: Language
@@ -42,6 +46,10 @@ export function SelectedRouteCard({
     const node = names.get(id)
     return node ? nodeName(node, language) : id
   }
+  const deltaDays = baseline && +(route.metrics.transitDays - baseline.metrics.transitDays).toFixed(1)
+  const deltaCost = baseline && baseline.metrics.costIndex > 0
+    ? Math.round((route.metrics.costIndex / baseline.metrics.costIndex - 1) * 100)
+    : undefined
   const days = route.metrics.transitDays.toLocaleString(language, { maximumFractionDigits: 1 })
   const cost = route.metrics.costIndex.toLocaleString(language, { maximumFractionDigits: 2 })
   return (
@@ -165,6 +173,16 @@ export function SelectedRouteCard({
           {route.showDelta && <small>{formatCostMultiplier(route.costMultiplier)}</small>}
         </div>
       </div>
+      {baseline && deltaDays !== undefined && (
+        <div className="route-reference">
+          <small>{zh ? '同方式最快主线' : 'Fastest primary of this mode'} · {baseline.metrics.transitDays.toFixed(1)} {t('days')}
+            {baseline.isAffected && (zh ? '（受阻）' : ' (blocked)')}
+          </small>
+          <div>{zh ? '相比主线' : 'Difference'} · {deltaDays > 0 ? '+' : ''}{deltaDays} {t('days')}
+            {deltaCost !== undefined && <> · {zh ? '成本指数' : 'Cost index'} {deltaCost > 0 ? '+' : ''}{deltaCost}%</>}
+          </div>
+        </div>
+      )}
       {!!route.chokepoints.length && (
         <div className="route-checkpoints">
           <small>{zh ? '经由咽喉' : 'Passages'}</small>{' '}
@@ -223,7 +241,8 @@ export function SelectedRouteCard({
           onClick={adopt}
           title={adopted ? t('undoAdopt') : undefined}
         >
-          {adopted ? <Check size={14} /> : <ArrowRight size={14} />} {t(adopted ? 'routeAdopted' : 'adopt')}
+          {adopted ? <Check size={14} /> : <ArrowRight size={14} />}
+          {adopted ? `${t('routeAdopted')} · ${t('undoAdopt')}` : replacing ? (zh ? '替换本线路已采纳方案' : 'Replace adopted route') : t('adopt')}
         </button>
       ) : (
         route.businessMeta?.availability === 'blocked' && (

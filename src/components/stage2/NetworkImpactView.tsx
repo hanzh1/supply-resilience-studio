@@ -1,5 +1,5 @@
 import { useRiskSelection } from '../../hooks/useRiskSelection'
-import { useCallback, useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import {
   ArrowRight, Bot, Box, Check, ChevronDown, ChevronUp, Clock, FileText, FlaskConical, Heart, MapPin,
   MessageSquare, MessageSquareText, Network, Pencil, Play, Printer, RefreshCw, Repeat2, RotateCcw, Route, Settings2,
@@ -14,7 +14,7 @@ import {
 } from '../../services/simulationContext'
 import { pair as p, translator } from '../../i18n'
 import type {
-  AgentPersona, AgentStance, AgentToolCall, AppState, EntityType, Localized,
+  AgentPersona, AgentStance, AgentToolCall, AppState, EntityType, Localized, Mode,
   OasisActionType, OasisPost, Stage,
 } from '../../types'
 import { Badge, Metric, Modal, Tabs, Toggle } from '../ui'
@@ -57,9 +57,10 @@ const labels = {
 }
 type PersonaEdit = Partial<Pick<AgentPersona, 'stance' | 'enabled'>>
 
-type PlaygroundOpts = { view?: 'routes' | 'nodes'; laneId?: string; strategies?: string[]; avoid?: string[] }
+type PlaygroundOpts = { view?: 'routes' | 'nodes'; laneId?: string; modes?: Mode[]; strategies?: string[]; avoid?: string[] }
 
-export function NetworkImpactView({ state, isManualRun = false, go, openPlayground, toggleEvent, run, setBranch, updatePersona, updateScenarioBrief }: {
+export function NetworkImpactView({ state, isManualRun = false, go, openPlayground, openLane, toggleEvent, run, setBranch, updatePersona, updateScenarioBrief }: {
+  openLane: (id: string) => void
   state: AppState; isManualRun?: boolean; go: (stage: Stage) => void; openPlayground: (opts?: PlaygroundOpts) => void; toggleEvent: (id: string) => void; run: () => void;
   setBranch: (id: string) => void; updatePersona: (id: string, patch: PersonaEdit) => void; updateScenarioBrief: (brief: string | null) => void
 }) {
@@ -80,7 +81,9 @@ export function NetworkImpactView({ state, isManualRun = false, go, openPlaygrou
   const [roundFilter, setRoundFilter] = useState<number | 'all'>('all')
   const [actionFilter, setActionFilter] = useState<OasisActionType | 'all'>('all')
   const [authorFilter, setAuthorFilter] = useState<string>('')
-  const [workbenchOpen, setWorkbenchOpen] = useState<boolean>(true)
+  const workbench = useRef<HTMLDivElement>(null)
+  const reportBody = useRef<HTMLDivElement>(null)
+  const [workbenchOpen, setWorkbenchOpen] = useState(false)
   const [workbenchTab, setWorkbenchTab] = useState<'report' | 'interview'>('report')
   const [interviewAgentId, setInterviewAgentId] = useState<number>(1)
   const [unmatchedLocalId, setUnmatchedLocalId] = useState<string | null>(null)
@@ -128,7 +131,12 @@ export function NetworkImpactView({ state, isManualRun = false, go, openPlaygrou
     <Badge tone={inventoryTones[warehouse.level]}>{inventoryLabels[warehouse.level][lang]}</Badge>
   </div>)}</div>
   const reportLanes = <div className="report-list">{laneIds.length ? laneIds.map(id => <div key={id}>
-    <div><strong className="code">{id}</strong><small>{laneLabel(id, lang)}</small></div>
+    <div>
+      <button className="text-button" onClick={() => openLane(id)}>
+        {laneLabel(id, lang, state.lanes)} · {p('试算', 'Compare')[lang]} <ArrowRight size={12} />
+      </button>
+      <small className="code">{id}</small>
+    </div>
     <div className="chip-row">{impacts.filter(item => item.id === id).map(item =>
       <Badge key={item.mode} tone={item.exposure === 'must' ? 'critical' : 'plain'}>{t(item.mode)} · {t(item.exposure)}</Badge>)}</div>
   </div>) : <p>{t('noLanes')}</p>}</div>
@@ -161,6 +169,7 @@ export function NetworkImpactView({ state, isManualRun = false, go, openPlaygrou
     const resolved = resolveMirofishAgentId(localEntityId)
     setWorkbenchOpen(true)
     setWorkbenchTab('interview')
+    requestAnimationFrame(() => workbench.current?.scrollIntoView({ block: 'center' }))
     if (resolved.matched) {
       setInterviewAgentId(resolved.agentId)
       setUnmatchedLocalId(null)
@@ -188,7 +197,7 @@ export function NetworkImpactView({ state, isManualRun = false, go, openPlaygrou
 
   const openToolInPlayground = (toolCall: AgentToolCall) => {
     if (toolCall.input.kind === 'route_compare') {
-      openPlayground({ view: 'routes', laneId: toolCall.input.laneId, avoid: toolCall.input.avoid })
+      openPlayground({ view: 'routes', laneId: toolCall.input.laneId, modes: toolCall.input.modes, avoid: toolCall.input.avoid })
     } else {
       openPlayground({ view: 'nodes', strategies: toolCall.input.strategyIds })
     }
@@ -211,11 +220,20 @@ export function NetworkImpactView({ state, isManualRun = false, go, openPlaygrou
     (!authorFilter || post.authorId === authorFilter),
   )
 
-  return <div className="stage-view">
+  return <div className="stage-view impact-view">
     <div className="page-heading">
-      <div>
-        <h1>{t('stage2')}</h1>
-      </div>
+      <h1>{t('stage2')}</h1>
+      {view !== 'sim' && branch && state.simulationStatus === 'ready' && (
+        <div className="assessment-preview">
+          <span>{simulationTracks[branch.track][lang]} · {round?.window}</span>
+          <span>{t('laneImpact')} <b>{laneIds.length}</b></span>
+          <span>{t('atRisk')} <b>{atRisk.length}</b></span>
+          <span>{labels.leadTime[lang]} <b>{formatDelay(branch.delayDays, lang)}</b></span>
+          <button className="text-button" onClick={() => { setReportTab('summary'); setView('sim') }}>
+            {p('查看推演结果', 'View results')[lang]} <ArrowRight size={14} />
+          </button>
+        </div>
+      )}
     </div>
 
     <div className="surface simulation-controls">
@@ -232,7 +250,11 @@ export function NetworkImpactView({ state, isManualRun = false, go, openPlaygrou
         {state.simulationStatus !== 'error' && <Badge tone={busy ? 'guarded' : isManualRun ? 'good' : 'plain'}>
           {busy ? t('running') : isManualRun ? t('completed') : p('预置基线推演', 'Baseline snapshot')[lang]} {state.runProgress ?? rounds.length}/3 {t('rounds')}
         </Badge>}
-        <button className="button primary" disabled={busy} onClick={startOasisSimulation}><Play size={14} />{t('run')}</button>
+        <button className="button primary" disabled={busy || editingBrief} onClick={startOasisSimulation}>
+          <Play size={14} />{busy ? t('running') : state.simulationError ? p('重新尝试', 'Retry')[lang]
+            : state.scenarioBriefDirty || state.personasDirty ? p('应用修改并推演', 'Apply and run')[lang]
+            : isManualRun ? p('重新推演', 'Run again')[lang] : t('run')}
+        </button>
       </div>
       <div className="scenario-brief-section">
         <div className="scenario-brief-head">
@@ -248,7 +270,7 @@ export function NetworkImpactView({ state, isManualRun = false, go, openPlaygrou
           <div className="chip-row">
             {!editingBrief ? (
               <>
-                <button type="button" className="text-button" onClick={() => setBriefExpanded(open => !open)}>
+                <button type="button" className="text-button" aria-expanded={briefExpanded} onClick={() => setBriefExpanded(open => !open)}>
                   {briefExpanded ? p('收起', 'Collapse')[lang] : p('展开全文', 'Expand')[lang]}
                 </button>
                 <button type="button" className="button mini" onClick={startEditBrief}>
@@ -273,7 +295,7 @@ export function NetworkImpactView({ state, isManualRun = false, go, openPlaygrou
           </div>
         </div>
         {!editingBrief ? (
-          <div className={`scenario-brief-text ${briefExpanded ? 'expanded' : 'collapsed'}`}>
+          briefExpanded && <div className="scenario-brief-text">
             <ScenarioBriefContent text={effectiveBrief} />
           </div>
         ) : (
@@ -308,9 +330,9 @@ export function NetworkImpactView({ state, isManualRun = false, go, openPlaygrou
         ]} />
         {(state.personasDirty || state.scenarioBriefDirty) && <div className="banner warning"><Settings2 size={15} />{
           state.personasDirty && state.scenarioBriefDirty
-            ? p('人设与推演情景说明已变更，点击开始推演生效。', 'Personas and scenario brief changed. Run simulation to apply edits.')[lang]
+            ? p('人设与推演情景说明已变更，请重新推演。', 'Personas and scenario brief changed. Run simulation to apply edits.')[lang]
             : state.scenarioBriefDirty
-              ? p('推演情景说明已变更，点击开始推演生效。', 'Scenario brief changed. Run simulation to apply edits.')[lang]
+              ? p('推演情景说明已变更，请重新推演。', 'Scenario brief changed. Run simulation to apply edits.')[lang]
               : t('personasDirty')
         }</div>}
         {state.simulationError && <div className="banner warning" role="alert" title={state.simulationError}>{labels.failed[lang]}</div>}
@@ -335,7 +357,7 @@ export function NetworkImpactView({ state, isManualRun = false, go, openPlaygrou
             </div>
             <div className="chip-row">
               <small>{state.personas.length}/{totalNodes} {p('个节点已挂载智能体', 'nodes with Agents')[lang]} · {enabledCount} {p('已启用', 'enabled')[lang]}</small>
-              <button className="button primary" disabled={busy} onClick={startOasisSimulation}>
+              <button className="button primary" disabled={busy || editingBrief} onClick={startOasisSimulation}>
                 <Play size={14} />{p('开始 OASIS 社交模拟', 'Start OASIS simulation')[lang]}
               </button>
             </div>
@@ -426,9 +448,9 @@ export function NetworkImpactView({ state, isManualRun = false, go, openPlaygrou
             </div>
             <div className="oasis-tools-bar">
               <div className="chip-row">
-                <strong className="oasis-tools-label"><Wrench size={14} />{p('Agent 算法工具', 'Agent Tools')[lang]}</strong>
-                <Badge tone="plain"><span className="code">route_compare</span> · {p('多式联运路径算法', 'Route Compare')[lang]}</Badge>
-                <Badge tone="plain"><span className="code">node_resilience</span> · {p('仓网韧性试算算法', 'Node Resilience')[lang]}</Badge>
+                <strong className="oasis-tools-label"><Wrench size={14} />{p('试算工具', 'Tools')[lang]}</strong>
+                <Badge tone="plain">{p('路径对比', 'Route Compare')[lang]}</Badge>
+                <Badge tone="plain">{p('仓网韧性', 'Node Resilience')[lang]}</Badge>
               </div>
               <button className="text-button" onClick={() => openPlayground()}>
                 <FlaskConical size={13} />{p('打开预案沙盒', 'Open Playground')[lang]}
@@ -440,7 +462,7 @@ export function NetworkImpactView({ state, isManualRun = false, go, openPlaygrou
             </div>
           </div>
 
-          <div className="surface oasis-workbench">
+          <div className="surface oasis-workbench" ref={workbench}>
             <div className="oasis-interview-head">
               <Tabs
                 className="compact"
@@ -450,8 +472,8 @@ export function NetworkImpactView({ state, isManualRun = false, go, openPlaygrou
                   setWorkbenchOpen(true)
                 }}
                 items={[
-                  { id: 'report', label: <><MessageSquareText size={14} />{p('推演报告分析助手', 'Report Assistant')[lang]}</> },
-                  { id: 'interview', label: <><Bot size={14} />{p('Agent 实时访谈', 'Agent Live Interview')[lang]}</> },
+                  { id: 'report', label: <><MessageSquareText size={14} />{p('报告问答', 'Report Assistant')[lang]}</> },
+                  { id: 'interview', label: <><Bot size={14} />{p('智能体访谈', 'Agent interview')[lang]}</> },
                 ]}
               />
               <button
@@ -502,6 +524,12 @@ export function NetworkImpactView({ state, isManualRun = false, go, openPlaygrou
           </div>
 
           <div className="oasis-feed">
+            {!filteredPosts.length && <div className="empty">
+              {p('当前条件下没有发言。', 'No matching posts.')[lang]}
+              <button className="text-button" onClick={() => { setAuthorFilter(''); setRoundFilter('all'); setActionFilter('all') }}>
+                {p('清除筛选', 'Clear filters')[lang]}
+              </button>
+            </div>}
             {filteredPosts.map(post => (
               <OasisPostCard
                 key={post.id}
@@ -530,8 +558,8 @@ export function NetworkImpactView({ state, isManualRun = false, go, openPlaygrou
               {impactReport ? <small className="code">{impactReport.filename}</small> : branch && <small>{reportCaption}</small>}
             </div>
           </div>{impactReport && <Badge tone="good">{p('本地报告', 'Local report')[lang]}</Badge>}</div>
-          <div className="report-body">
-            <Tabs className="compact" value={reportTab} onChange={setReportTab} items={[
+          <div className="report-body" ref={reportBody}>
+            <Tabs className="compact" value={reportTab} onChange={tab => { setReportTab(tab); reportBody.current?.scrollTo(0, 0) }} items={[
               { id: 'summary', label: t('impactSummary') }, { id: 'lanes', label: p('受影响线路', 'Lanes')[lang] }, { id: 'warehouses', label: p('库存水位', 'Inventory')[lang] },
             ]} />
             {reportTab === 'lanes' ? reportLanes : reportTab === 'summary'
@@ -542,7 +570,9 @@ export function NetworkImpactView({ state, isManualRun = false, go, openPlaygrou
           </div>
           <div className="report-footer">
             <button className="button primary" disabled={!branch && !impactReport} onClick={() => setOpenReport(true)}><FileText size={15} />{t('fullReport')}</button>
-            <button className="button" onClick={() => openPlayground()} disabled={!eventStrip.length}><FlaskConical size={15} />{p('在预案沙盒中试算', 'Try in Playground')[lang]}</button>
+            <button className="button" disabled={!laneIds.length && reportTab !== 'warehouses'} onClick={() =>
+              reportTab === 'warehouses' ? openPlayground({ view: 'nodes' }) : openLane(laneIds.includes(state.laneId) ? state.laneId : laneIds[0])
+            }><FlaskConical size={15} />{reportTab === 'warehouses' ? t('nodeLab') : t('routeLab')}</button>
           </div>
         </aside>
       )}
@@ -552,7 +582,7 @@ export function NetworkImpactView({ state, isManualRun = false, go, openPlaygrou
       <div className="printable">
         {impactReport ? <>
           <div className="chip-row">
-            <Badge tone="good">{p('本地真实报告', 'Local report')[lang]}</Badge>
+            <Badge tone="good">{p('本地报告', 'Local report')[lang]}</Badge>
             <Badge tone="plain"><span className="code">{impactReport.filename}</span></Badge>
           </div>
           <div className="impact-report-full"><SimpleMarkdown content={impactReport.content} /></div>

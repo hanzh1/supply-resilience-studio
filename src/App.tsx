@@ -9,8 +9,8 @@ import { riskIntelligenceService } from './services/riskIntelligenceService'
 import { useSimulation } from './hooks/useSimulation'
 import { multimodalDataService } from './services/multimodalDataService'
 import { buildCompareModel } from './map/compare-model'
-import { decisionSignature, matchesRouteQuery, planKey } from './services/routeDecisions'
-import type { CompareRoute, RouteQuery } from './map/types'
+import { decisionSignature, laneSelection, matchesRouteQuery, planKey } from './services/routeDecisions'
+import type { CompareRoute, RouteMode, RouteQuery } from './map/types'
 import { translator } from './i18n'
 import { createId } from './id'
 import type { AppState, CopilotAction, ReferenceLane, Stage, Theme } from './types'
@@ -177,6 +177,7 @@ export default function App() {
   const openPlayground = (opts?: {
     view?: 'routes' | 'nodes'
     laneId?: string
+    modes?: RouteMode[]
     strategies?: string[]
     avoid?: string[]
     routeSelection?: Partial<AppState['routeSelection']>
@@ -187,7 +188,6 @@ export default function App() {
     if (!opts) return
     setState((current) => {
       const nextLaneId = opts.laneId ?? current.laneId
-      const laneChanged = nextLaneId !== current.laneId
       return {
         ...current,
         ...(opts.view ? { decisionView: opts.view } : {}),
@@ -196,11 +196,17 @@ export default function App() {
         ...(opts.strategies ? { strategies: opts.strategies } : {}),
         routeSelection: opts.routeSelection
           ? { ...current.routeSelection, ...opts.routeSelection }
-          : laneChanged
-            ? { modes: current.routeSelection.modes, via: [] }
+          : opts.laneId
+            ? laneSelection(opts.modes ?? current.routeSelection.modes)
             : current.routeSelection,
       }
     })
+  }
+  const openAffectedLane = (laneId: string, mode?: RouteMode) => {
+    const modes = mode ? [mode] : deriveRiskSelection(state.events, state.selectedEventIds).impacts
+      .filter(impact => impact.id === laneId)
+      .map(impact => impact.mode)
+    openPlayground({ view: 'routes', laneId, modes })
   }
   const setTheme = (theme: Theme) => patch({ theme })
   const toggleAtlas = () => {
@@ -312,6 +318,7 @@ export default function App() {
     <div className={`app ${state.copilotOpen ? 'copilot-open' : ''}`}>
       <TopBar
         state={state}
+        isManualRun={isManualRun}
         atlasOpen={atlasOpen}
         playgroundOpen={playgroundOpen}
         toggleAtlas={toggleAtlas}
@@ -328,8 +335,7 @@ export default function App() {
             toggleEvent={toggleEvent}
             openAtlas={openAtlas}
             goNext={() => go(2)}
-            goDecision={() => openPlayground({ view: 'routes' })}
-            openLane={(laneId) => openPlayground({ view: 'routes', laneId })}
+            openLane={openAffectedLane}
             setSources={(sources) => patch({ sources })}
             setWatchlist={(watchlist) => patch({ watchlist })}
           />
@@ -342,6 +348,7 @@ export default function App() {
                 isManualRun={isManualRun}
                 go={go}
                 openPlayground={openPlayground}
+                openLane={openAffectedLane}
                 toggleEvent={toggleEvent}
                 run={run}
                 setBranch={(branchId) => patch({ branchId })}

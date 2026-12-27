@@ -1,10 +1,12 @@
-import { useLayerMenu } from '../../hooks/useLayerMenu'
+import { activeBranch, formatDelay, simulationTracks } from '../../services/simulationContext'
+import { usePopover } from '../../hooks/usePopover'
 import { CompactEventCard, iconByChannel } from './CompactEventCard'
 import { useRiskSelection } from '../../hooks/useRiskSelection'
 import { useMemo, useState, type FormEvent } from 'react'
 import {
   ArrowRight,
   Calculator,
+  ChevronDown,
   ChevronRight,
   Globe2,
   Hash,
@@ -28,9 +30,9 @@ import { nodeName, useMapResource } from '../../services/multimodalDataService'
 import { anchorGraphNode, loadRiskLaneRoutes, routeRoleLabel } from '../../services/laneRoutes'
 import { modeTitle } from '../../map/mode-labels'
 import { layerName, useGraphLayers } from '../atlas/graphLayers'
-import type { GraphLayer } from '../../map/types'
+import type { GraphLayer, RouteMode } from '../../map/types'
 import { RiskPropagationFlow } from './RiskPropagationFlow'
-import { MathFormula, RISK_FORMULA_TEX, RiskScoreModelModal } from './RiskScoreBreakdown'
+import { MathFormula, RiskScoreModelModal, ScoreTierLegend } from './RiskScoreBreakdown'
 import { RISK_SCORE_FACTORS, formatFactorValue } from '../../services/riskScoring'
 
 const categories: SourceCategory[] = ['world', 'regional', 'trade', 'shipping', 'official', 'weather', 'market']
@@ -54,7 +56,6 @@ export function RiskIntelligenceView({
   state,
   toggleEvent,
   goNext,
-  goDecision,
   openLane,
   setSources,
   setWatchlist,
@@ -63,8 +64,7 @@ export function RiskIntelligenceView({
   state: AppState
   toggleEvent: (id: string) => void
   goNext: () => void
-  goDecision: () => void
-  openLane: (laneId: string) => void
+  openLane: (laneId: string, mode?: RouteMode) => void
   setSources: (sources: NewsSource[]) => void
   setWatchlist: (watchlist: WatchlistKeyword[]) => void
   openAtlas: () => void
@@ -75,12 +75,13 @@ export function RiskIntelligenceView({
   const [enabledLayers, setEnabledLayers] = useState<GraphLayer[]>([])
   const [showChokes, setShowChokes] = useState(true)
   const [showHubs, setShowHubs] = useState(true)
-  const { layersOpen, setLayersOpen, layerControl } = useLayerMenu()
+  const { open: layersOpen, setOpen: setLayersOpen, container: layerControl } = usePopover()
   const { loaded, errors } = useGraphLayers(enabledLayers)
   const contextLoader = useMemo(() => () => loadRiskLaneRoutes(state.lanes), [state.lanes])
   const context = useMapResource(contextLoader, { keepPreviousData: true })
   const timelineDates = useMemo(() => deriveTimelineDates(feedWindow), [feedWindow])
   const [channel, setChannel] = useState<'all' | Channel>('all')
+  const settings = usePopover()
   const [signalsOpen, setSignalsOpen] = useState(false)
   const [watchlistOpen, setWatchlistOpen] = useState(false)
   const [period, setPeriod] = useState<typeof periods[number]['id']>('7d')
@@ -130,7 +131,19 @@ export function RiskIntelligenceView({
     const currentIds = new Set(filtered.map(event => event.id))
     return signals.filter(signal => currentIds.has(signal.eventId) && enabledSources.has(signal.source))
   }, [filtered, enabledSources, signals])
-  const { laneIds } = useRiskSelection(state)
+  const { selectedEvents, laneIds } = useRiskSelection(state)
+  const branch = state.simulationStatus === 'ready' ? activeBranch(state.simulation, state.branchId) : undefined
+  const round = branch && state.simulation?.rounds.find(item => item.branches.includes(branch))
+  const criticalCount = selectedEvents.filter(event => severity(event.score) === 'critical').length
+  const atRisk = branch?.warehouses.filter(warehouse => warehouse.level !== 'healthy').length
+  const pending = state.simulationStatus === 'loading' ? '…' : '—'
+  const hiddenCount = selectedEvents.filter(event => !filtered.includes(event)).length
+  const clearFilters = () => {
+    setChannel('all')
+    setPeriod('all')
+    setActiveKeyword(null)
+    setKeywordFilterOnly(false)
+  }
   const activeLanes = useMemo(() => new Set(laneIds), [laneIds])
   const focusedLanes = useMemo(
     () => new Set(uniqueLanes(events.find(event => event.id === hovered)?.lanes ?? [])),
@@ -148,7 +161,7 @@ export function RiskIntelligenceView({
       ...route,
       touchesAvoidance: false,
       soft: true,
-      muted: hasFocus && !isFocused,
+      muted: hasFocus ? !isFocused : activeLanes.size > 0 && !activeLanes.has(id),
       label: laneLabel(id, language, state.lanes),
       emphasis: isFocused
         ? 'focus'
@@ -160,12 +173,13 @@ export function RiskIntelligenceView({
 
   const laneChips = useMemo(() => {
     const seen = new Set<string>()
+    const rank = new Map(laneIds.map((id, index) => [id, index]))
     return routes.filter(route => {
       if (seen.has(route.laneId!)) return false
       seen.add(route.laneId!)
       return true
-    })
-  }, [routes])
+    }).sort((a, b) => (rank.get(a.laneId!) ?? rank.size) - (rank.get(b.laneId!) ?? rank.size))
+  }, [routes, laneIds])
   const detectedModes = (['sea', 'air', 'rail', 'road'] as const).filter(mode =>
     routes.some(route => route.legs.some(leg => leg.mode === mode)),
   )
@@ -350,33 +364,38 @@ export function RiskIntelligenceView({
   return (
     <div className="stage-view stage-one">
       <div className="page-heading stage-one-heading">
-        <div>
-          <h1>{pair('中东非供应链风险与图谱传导总览', 'MEA Risk-to-Graph Impact Overview')[language]}</h1>
+        <div className="risk-heading-title">
+          <h1>{zh ? '中东非供应链风险' : 'MEA supply chain risk'}</h1>
+          <span className="muted">{zh ? '事件回放' : 'Replay'} · {feedWindow.start} — {feedWindow.end}</span>
         </div>
         <div className="stage-one-utilities">
-          <button type="button" className="button" onClick={() => setScoreModelOpen(true)}>
-            <Calculator size={14} />
-            {zh ? '评分模型' : 'Scoring model'}
-          </button>
-          <button type="button" className="button" onClick={() => setSignalsOpen(true)}>
-            <Radio size={14} />
-            {t('rawSignals')}
-            <span className="code tnum">{visibleSignals.length}</span>
-          </button>
-          <button type="button" className={`button ${isKeywordNarrowed ? 'active-filter' : ''}`} onClick={() => setWatchlistOpen(true)}>
-            <Hash size={14} />
-            {t('watchlist')}
-            {keyword
-              ? <span className="utility-tag">{keyword.label[language]}</span>
-              : keywordFilterOnly
-                ? <span className="code tnum">{enabledKeywords.length}/{watchlist.length}</span>
-                : <span className="utility-tag">{t('all')}</span>}
-          </button>
-          <button type="button" className="button" onClick={() => setSourceOpen(true)}>
-            <Settings2 size={14} />
-            {t('sources')}
-            <span className="code tnum">{enabledSources.size}</span>
-          </button>
+          <div className="risk-settings" ref={settings.container}>
+            <button type="button" className={`button ${isKeywordNarrowed ? 'active-filter' : ''}`}
+              aria-expanded={settings.open} onClick={() => settings.setOpen(!settings.open)}>
+              <Settings2 size={14} />{zh ? '信号与订阅' : 'Signals & subscriptions'}<ChevronDown size={14} />
+            </button>
+            {settings.open && (
+              <div className="surface risk-settings-menu" onClick={() => settings.setOpen(false)}>
+                <button onClick={() => setSignalsOpen(true)}><Radio size={15} />{t('rawSignals')}<span>{visibleSignals.length}</span></button>
+                <button onClick={() => setWatchlistOpen(true)}><Hash size={15} />{t('watchlist')}<span>{enabledKeywords.length}/{watchlist.length}</span></button>
+                <button onClick={() => setSourceOpen(true)}><Settings2 size={15} />{t('sources')}<span>{enabledSources.size}</span></button>
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+      <div className="risk-summary surface">
+        <div className="risk-figures" aria-live="polite">
+          <div><span>{zh ? '已选事件' : 'Selected'}</span><strong>{selectedEvents.length}</strong>
+            {criticalCount > 0 && <Badge tone="critical">{criticalCount} {zh ? '项危急' : 'critical'}</Badge>}
+          </div>
+          <div><span>{t('laneImpact')}</span><strong>{laneIds.length}</strong></div>
+          <div><span>{zh ? '预计风险仓' : 'At-risk warehouses'}</span><strong className={atRisk ? 'risk-alert' : ''}>{atRisk ?? pending}</strong></div>
+          <div><span>{zh ? '预计延误' : 'Est. delay'}</span><strong>{branch ? formatDelay(branch.delayDays, language) : pending}</strong></div>
+        </div>
+        <div className="risk-next">
+          <small>{branch ? [simulationTracks[branch.track][language], round?.window].filter(Boolean).join(' · ') : state.simulationStatus === 'loading' ? t('running') : zh ? '推演失败' : 'Unavailable'}</small>
+          <button className="button primary" onClick={goNext}>{zh ? '查看影响评估' : 'View impact'}<ArrowRight size={15} /></button>
         </div>
       </div>
 
@@ -387,30 +406,15 @@ export function RiskIntelligenceView({
             <div className="rail-title">
               <ListFilter size={15} />
               <h2>{t('eventTab')}</h2>
-              <Badge tone="plain">{selectedEventIds.length} / {filtered.length}</Badge>
+              <Badge tone="plain">{zh ? `显示 ${filtered.length} 条` : `${filtered.length} shown`}</Badge>
             </div>
-            <button
-              type="button"
-              className="rail-logic-card"
-              onClick={() => setScoreModelOpen(true)}
-              title={zh ? '查看完整风险评分公式与四因子说明' : 'View full risk scoring formula and factor details'}
-            >
-              <div className="rail-logic-head">
-                <span className="rail-logic-title">
-                  <Calculator size={13} />
-                  {zh ? '评分逻辑' : 'Scoring logic'}
-                </span>
-                <span className="rail-logic-cta">
-                  {zh ? '查看说明' : 'Details'}
-                  <ChevronRight size={13} />
-                </span>
-              </div>
-              <div className="rail-logic-formula">
-                <MathFormula tex={RISK_FORMULA_TEX} />
-              </div>
-              <div className="rail-logic-sub">
-                {zh ? '固有危害 · 跨源印证 · 时间紧迫 · 业务暴露' : 'Hazard · Corroboration · Urgency · Exposure'}
-              </div>
+            <button type="button" className="rail-score-guide" aria-haspopup="dialog" onClick={() => setScoreModelOpen(true)}>
+              <span className="rail-score-heading">
+                <Calculator size={16} />
+                <strong>{zh ? '事件评分说明' : 'Event scoring'}</strong>
+                {zh ? '查看公式' : 'Formula'}<ChevronRight size={15} />
+              </span>
+              <ScoreTierLegend language={language} />
             </button>
           </div>
 
@@ -461,6 +465,14 @@ export function RiskIntelligenceView({
             ) : null}
           </div>
 
+          {(hiddenCount > 0 || !filtered.length) && (
+            <div className="rail-filter-note" role="status">
+              <span>{hiddenCount
+                ? zh ? `筛选外的 ${hiddenCount} 个已选事件仍参与推演` : `${hiddenCount} hidden selections still apply`
+                : t('noEvents')}</span>
+              <button className="text-button" onClick={clearFilters}>{zh ? '清除筛选' : 'Clear filters'}</button>
+            </div>
+          )}
           <div className="rail-event-list">
             {filtered.length ? (
               filtered.map(event => (
@@ -478,7 +490,7 @@ export function RiskIntelligenceView({
                 />
               ))
             ) : (
-              <div className="empty">{t('noEvents')}</div>
+              hiddenCount > 0 && <div className="empty">{t('noEvents')}</div>
             )}
           </div>
         </aside>
@@ -489,7 +501,7 @@ export function RiskIntelligenceView({
             <div className="section-head">
               <div className="section-title">
                 <Globe2 size={16} className="section-head-icon" />
-                <h2>{pair('风险态势与受影响现有路线', 'Situation Map & Impacted Existing Lanes')[language]}</h2>
+                <h2>{pair('风险地图', 'Situation Map & Impacted Existing Lanes')[language]}</h2>
                 {(context?.error || Object.values(errors).some(Boolean)) && (
                   <small role="status">{zh ? '部分地图数据加载失败' : 'Some map data failed to load'}</small>
                 )}
@@ -529,7 +541,7 @@ export function RiskIntelligenceView({
                   )}
                 </div>
                 <button type="button" className="text-button" onClick={openAtlas}>
-                  {zh ? '查看全球航网 ↗' : 'Open Network Atlas ↗'}
+                  {zh ? '全球航网 ↗' : 'Open Network Atlas ↗'}
                 </button>
                 <Tabs className="compact" value={period} onChange={setPeriod} items={periods.map(item => ({ id: item.id, label: item.id === 'all' ? t('all') : item.id }))} />
               </div>
@@ -588,7 +600,7 @@ export function RiskIntelligenceView({
                 const route = hit.route
                 const laneId = route?.laneId
                 if (!route || !laneId) return undefined
-                const hittingEvents = filtered.filter(event => selectedEventIds.includes(event.id) && event.lanes.some(item => item.id === laneId && item.mode === route.mode))
+                const hittingEvents = selectedEvents.filter(event => event.lanes.some(item => item.id === laneId && item.mode === route.mode))
                 return (
                   <>
                     <div className="chip-row">
@@ -615,7 +627,7 @@ export function RiskIntelligenceView({
                     ) : (
                       <p className="map-popup-meta">{zh ? '当前未受已选事件直接影响' : 'Not directly impacted by selected events'}</p>
                     )}
-                    <button type="button" className="button primary" onClick={() => openLane(laneId)}>
+                    <button type="button" className="button primary" onClick={() => openLane(laneId, route.mode)}>
                       {zh ? '去制定此路线预案 ↗' : 'Plan alternate route ↗'}
                     </button>
                   </>
@@ -653,7 +665,7 @@ export function RiskIntelligenceView({
             onHoverLane={setHoveredLane}
             onOptimizeLane={openLane}
             onOpenSimulation={goNext}
-            onOpenDecisionLab={goDecision}
+            onOpenDecisionLab={() => openLane(laneIds.includes(state.laneId) ? state.laneId : laneIds[0] ?? state.laneId)}
           />
         </div>
       </div>

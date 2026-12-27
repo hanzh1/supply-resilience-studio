@@ -240,7 +240,7 @@ export function RiskPropagationFlow({
       <div className="section-head propagation-head">
         <div className="section-title">
           <Network size={16} className="section-head-icon" />
-          <h2>{p('风险 → 现有路线 → 图谱传导链路', 'Risk → Existing Routes → Graph Propagation')[lang]}</h2>
+          <h2>{p('已选事件的风险传导', 'Risk → Existing Routes → Graph Propagation')[lang]}</h2>
         </div>
         {pinned && (
           <div className="propagation-head-actions">

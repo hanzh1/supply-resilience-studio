@@ -7,7 +7,8 @@ import type { CompareRole, CompareRoute } from '../../map/types'
 import type { Language } from '../../types'
 import { routeTitle } from '../../services/routeDecisions'
 import { routeRoleLabel } from '../../services/laneRoutes'
-import type { BusinessBackupEvaluation, EvaluatedBusinessRoute } from '../../services/businessBackupEvaluation'
+import type { BusinessBackupEvaluation, EvaluatedBusinessRoute, RouteObjective } from '../../services/businessBackupEvaluation'
+import { translator } from '../../i18n'
 import { Badge, Tabs } from '../ui'
 
 export type CompareTab = 'business' | 'system'
@@ -55,6 +56,12 @@ function verdictBadge(businessEval: BusinessBackupEvaluation, zh: boolean): { to
   }
 }
 
+function costComparison(system: CompareRoute, business: CompareRoute, zh: boolean) {
+  if (business.metrics.costIndex <= 0) return ''
+  const ratio = (system.metrics.costIndex / business.metrics.costIndex).toFixed(2)
+  return zh ? `系统/业务成本比 ${ratio}×` : `System/business cost ${ratio}×`
+}
+
 function compareConclusion(item: EvaluatedBusinessRoute, zh: boolean, hasModesSelected: boolean) {
   if (item.availability === 'blocked') {
     if (!hasModesSelected && !item.systemComparisonRoute) {
@@ -77,12 +84,7 @@ function compareConclusion(item: EvaluatedBusinessRoute, zh: boolean, hasModesSe
       : sysDeltaDays < 0
         ? zh ? `系统快 ${Math.abs(sysDeltaDays)} 天` : `System ${Math.abs(sysDeltaDays)}d faster`
         : zh ? `业务快 ${sysDeltaDays} 天` : `Business ${sysDeltaDays}d faster`
-  const costText =
-    item.costRatioVsSystem !== null && item.costRatioVsSystem > 0
-      ? zh
-        ? `成本 ${(1 / item.costRatioVsSystem).toFixed(2)}x`
-        : `cost ${(1 / item.costRatioVsSystem).toFixed(2)}x`
-      : null
+  const costText = costComparison(item.systemComparisonRoute, item.route, zh)
   return [dayText, costText].filter(Boolean).join(' / ')
 }
 
@@ -95,18 +97,13 @@ function compareAgainstBestBackup(
     return zh ? '业务无可用备选（系统新方案）' : 'No available backup (new system option)'
   }
   const dayDiff = +(sysRoute.metrics.transitDays - bestBackup.route.metrics.transitDays).toFixed(1)
-  const costRatio =
-    bestBackup.route.metrics.costIndex > 0
-      ? +(sysRoute.metrics.costIndex / bestBackup.route.metrics.costIndex).toFixed(2)
-      : null
   const dayText =
     Math.abs(dayDiff) < 0.05
       ? zh ? '时效相当' : 'Same transit time'
       : dayDiff < 0
         ? zh ? `快 ${Math.abs(dayDiff)} 天` : `${Math.abs(dayDiff)}d faster`
         : zh ? `慢 ${dayDiff} 天` : `${dayDiff}d slower`
-  const costText =
-    costRatio !== null ? (zh ? `成本 ${costRatio.toFixed(2)}x` : `cost ${costRatio.toFixed(2)}x`) : null
+  const costText = costComparison(sysRoute, bestBackup.route, zh)
   return [dayText, costText].filter(Boolean).join(' / ')
 }
 
@@ -133,28 +130,23 @@ function headToHeadNote(businessEval: BusinessBackupEvaluation, zh: boolean, has
   }
   if (bestAvailableBackup && bestSystemRoute) {
     const dayDiff = +(bestAvailableBackup.route.metrics.transitDays - bestSystemRoute.metrics.transitDays).toFixed(1)
-    const costRatio =
-      bestSystemRoute.metrics.costIndex > 0
-        ? +(bestAvailableBackup.route.metrics.costIndex / bestSystemRoute.metrics.costIndex).toFixed(2)
-        : null
     const timePhrase =
       Math.abs(dayDiff) < 0.05
         ? zh ? '两者预计时效相当' : 'Similar transit time'
         : dayDiff > 0
-          ? zh ? `系统最优方案快 ${dayDiff} 天` : `System best is ${dayDiff}d faster`
-          : zh ? `业务最优备选快 ${Math.abs(dayDiff)} 天` : `Business backup is ${Math.abs(dayDiff)}d faster`
-    const costPhrase =
-      costRatio !== null
-        ? zh ? `业务/系统成本比 ${costRatio.toFixed(2)}x` : `business/system cost ${costRatio.toFixed(2)}x`
-        : ''
+          ? zh ? `系统推荐快 ${dayDiff} 天` : `System best is ${dayDiff}d faster`
+          : zh ? `业务备选快 ${Math.abs(dayDiff)} 天` : `Business backup is ${Math.abs(dayDiff)}d faster`
+    const costPhrase = costComparison(bestSystemRoute, bestAvailableBackup.route, zh)
     return [timePhrase, costPhrase].filter(Boolean).join(' · ')
   }
   return zh ? '可点击下方路线在地图上对照查看。' : 'Select any route below to compare on the map.'
 }
 
 export function RouteComparison({
+  objective,
   systemRoutes,
   businessEval,
+  updating,
   hasModesSelected = true,
   language,
   active,
@@ -168,8 +160,10 @@ export function RouteComparison({
   hoveredIds,
   onHover,
 }: {
+  objective: RouteObjective
   systemRoutes: CompareRoute[]
   businessEval?: BusinessBackupEvaluation
+  updating: boolean
   hasModesSelected?: boolean
   language: Language
   active?: string
@@ -184,6 +178,7 @@ export function RouteComparison({
   onHover?: (id: string | null) => void
 }) {
   const zh = language === 'zh'
+  const objectiveLabel = translator(language)(objective)
   const [open, setOpen] = useState(true)
   const [internalTab, setInternalTab] = useState<CompareTab>('business')
   const tab = controlledTab ?? internalTab
@@ -229,7 +224,8 @@ export function RouteComparison({
         </div>
       </div>
 
-      {open && businessEval && badge && (
+      {open && updating && <div className="empty" role="status">{zh ? '正在重新计算路线…' : 'Updating routes…'}</div>}
+      {open && !updating && businessEval && badge && (
         <div className="business-eval-banner">
           <div className="business-eval-status">
             <div className="chip-row">
@@ -247,7 +243,7 @@ export function RouteComparison({
                 onMouseEnter={() => businessEval.bestAvailableBackup && onHover?.(businessEval.bestAvailableBackup.route.routeId)}
                 onMouseLeave={() => onHover?.(null)}
               >
-                <small>{zh ? '最优可用业务备选' : 'Best available backup'}</small>
+                <small>{zh ? (objective === 'cheapest' ? '业务备选 · 成本最低' : '业务备选 · 时效最快') : 'Best available backup'}</small>
                 {businessEval.bestAvailableBackup ? (
                   <>
                     <strong>
@@ -277,7 +273,7 @@ export function RouteComparison({
                 onMouseEnter={() => businessEval.bestSystemRoute && onHover?.(businessEval.bestSystemRoute.routeId)}
                 onMouseLeave={() => onHover?.(null)}
               >
-                <small>{zh ? '系统最优推荐' : 'Best system route'}</small>
+                <small>{zh ? '系统推荐' : 'System pick'} · {objectiveLabel}</small>
                 {businessEval.bestSystemRoute ? (
                   <>
                     <strong>
@@ -307,7 +303,7 @@ export function RouteComparison({
         </div>
       )}
 
-      {open && (
+      {open && !updating && (
         <>
           {tab === 'business' && businessEval?.lane && businessEval.totalBackups > 0 && (
             <div className="business-eval-toolbar">
@@ -433,7 +429,7 @@ export function RouteComparison({
                                 {item.systemComparisonScope === 'overall' && (
                                   <small>
                                     {zh
-                                      ? `同方式无可用路径，对照最优${routeModeTitle(sys, language)}`
+                                      ? `同方式无可用路径，对照推荐${routeModeTitle(sys, language)}`
                                       : `Same mode unavailable; vs best ${routeModeTitle(sys, language)}`}
                                   </small>
                                 )}
@@ -449,7 +445,7 @@ export function RouteComparison({
                             {item.availability === 'available' && item.deltaKmVsSystem !== null && (
                               <small>
                                 {zh ? '里程差 ' : 'Dist delta '}
-                                {formatDeltaKm(item.deltaKmVsSystem)}
+                                {formatDeltaKm(-item.deltaKmVsSystem)}
                               </small>
                             )}
                           </td>

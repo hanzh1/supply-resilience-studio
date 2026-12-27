@@ -16,8 +16,8 @@ An interactive end-to-end supply chain resilience workbench demo that unifies **
    - The printable impact assessment and Copilot read the selected scenario. Node Planning converts lead-time ranges and inventory levels to explicit planning assumptions for its numeric comparison.
 
 3. **03 决策推演 (Decision Lab · Route & Node Optimization)**
-   - **路径推演 (Multimodal Route Planning)**: Start with an affected OD pair or search for endpoints and via stops. Select transport modes and avoidance anchors, compare baseline and detour routes by mode or leg, and adopt a route into the decision package.
-   - **节点推演 (Node & Warehouse Planning)**: Evaluate warehouse DOS & single-chokepoint exposure, toggle what-if resilience strategies (Salalah overflow hub, Fujairah east-coast relay, Rotterdam/Amsterdam +14 DOS buffer, Mersin multimodal hub), inspect live Before/After Resilience Score, SLA, and ROI deltas, and export the consolidated JSON decision package.
+   - **路径推演 (Multimodal Route Planning)**: Start with an affected OD pair or search for endpoints and via stops. Select transport modes and avoidance anchors, compare baseline and detour routes by mode or leg, and adopt a route for the current scenario.
+   - **节点推演 (Node & Warehouse Planning)**: Evaluate warehouse DOS & single-chokepoint exposure, toggle what-if resilience strategies (Salalah overflow hub, Fujairah east-coast relay, Rotterdam/Amsterdam +14 DOS buffer, Mersin multimodal hub), inspect live Before/After Resilience Score, SLA, and ROI deltas, and export simulation inputs, adopted routes, and estimated results as JSON.
 
 4. **Global Context-Aware Copilot AI**
    - Collapsible right-side AI drawer across all 3 stages with stage-specific quick prompts, collapsible reasoning traces, `@entity` chips, and executable action buttons that directly update app state.

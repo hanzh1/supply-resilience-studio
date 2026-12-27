@@ -57,11 +57,12 @@ export function CompactEventCard({
               expand()
             }}
             aria-expanded={expanded}
-            title={zh ? '查看评分依据' : 'View score rationale'}
+            title={expanded ? (zh ? '收起评分依据' : 'Hide score rationale') : (zh ? '查看评分依据' : 'View score rationale')}
           >
             <i />
             {t(severity(event.score))}
             <b className="tnum">{event.score}</b>
+            <ChevronDown size={14} className={expanded ? 'rotate' : ''} />
           </button>
         </div>
         <h3>{event.title[language]}</h3>
@@ -82,7 +83,7 @@ export function CompactEventCard({
           onClick={expand}
           aria-expanded={expanded}
         >
-          {zh ? '依据·证据' : 'Score·Evidence'} <span className="tnum">{event.evidence.length}</span>
+          {zh ? '评分与证据' : 'Score·Evidence'} <span className="tnum">{event.evidence.length}</span>
           <ChevronDown size={13} className={expanded ? 'rotate' : ''} />
         </button>
       </div>

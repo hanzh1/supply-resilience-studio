@@ -1,6 +1,6 @@
 import { useAtlasRoutes } from './useAtlasRoutes'
 import { useGraphNodes } from '../../hooks/useGraphNodes'
-import { useLayerMenu } from '../../hooks/useLayerMenu'
+import { usePopover } from '../../hooks/usePopover'
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { ChevronRight, Globe2, Layers3, Plus, X } from 'lucide-react'
 import { MultimodalMapCanvas, type MapRoute } from '../MultimodalMapCanvas'
@@ -131,7 +131,7 @@ export function NetworkAtlasView({
   const [modeFilter, setModeFilter] = useState<Mode | 'all'>('all')
   const [originFilter, setOriginFilter] = useState('')
   const [laneSearch, setLaneSearch] = useState('')
-  const { layersOpen, setLayersOpen, layerControl } = useLayerMenu()
+  const { open: layersOpen, setOpen: setLayersOpen, container: layerControl } = usePopover()
   const layerPanelId = useId()
   const layerButton = useRef<HTMLButtonElement>(null)
   const [addOpen, setAddOpen] = useState(false)

@@ -19,6 +19,7 @@ const stages = [
 ] as const
 export function TopBar({
   state,
+  isManualRun,
   atlasOpen,
   playgroundOpen,
   toggleAtlas,
@@ -29,6 +30,7 @@ export function TopBar({
   toggleCopilot,
 }: {
   state: AppState
+  isManualRun: boolean
   atlasOpen: boolean
   playgroundOpen: boolean
   toggleAtlas: () => void
@@ -42,9 +44,14 @@ export function TopBar({
   const adoptedCount = Object.keys(state.adoptedRoutes).length
   const strategyCount = state.strategies.length
   const playgroundCount = adoptedCount + strategyCount
+  const progress = state.runProgress ?? state.simulation?.rounds.length ?? 0
+  const simulationLabel = state.simulationError ? '推演失败'
+    : state.simulationStatus === 'loading' ? `推演中 ${progress}/3`
+    : state.personasDirty || state.scenarioBriefDirty ? '有未应用修改'
+    : `${isManualRun ? '已推演' : '预置'} ${progress}/3 轮`
   const counts = [
     `${state.selectedEventIds.length} ${t('eventsSelected')}`,
-    `${state.runProgress ?? state.simulation?.rounds.length ?? 0}/3 ${t('rounds')}`,
+    state.language === 'zh' ? simulationLabel : `${progress}/3 ${t('rounds')}`,
   ]
   const ThemeIcon = state.theme === 'dark' ? Moon : state.theme === 'light' ? Sun : Monitor
   return (
@@ -110,7 +117,7 @@ export function TopBar({
                   ? `${adoptedCount} 采纳 · ${strategyCount} 试算`
                   : `${adoptedCount} adopted · ${strategyCount} what-if`
                 : state.language === 'zh'
-                  ? '独立算法沙盒'
+                  ? '路径与节点试算'
                   : 'Algorithm sandbox'}
             </small>
           </span>

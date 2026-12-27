@@ -1,33 +1,29 @@
-import { useRiskSelection } from '../../hooks/useRiskSelection'
-import { useMemo, useState } from 'react'
+import { useMemo } from 'react'
 import {
   ArrowDownToLine,
   Box,
   CircleDollarSign,
   Clock,
-  FileText,
   MapPin,
   Network,
   Route,
   Shield,
 } from 'lucide-react'
 import { anchors, computeResilience, strategies, warehouses } from '../../services/scenarioCatalog'
-import { formatWindowLabel } from '../../services/riskIntelligenceService'
 import { multimodalDataService, useMapResource, useRouteParamOverrides } from '../../services/multimodalDataService'
 import { activeBranch } from '../../services/simulationContext'
 import { nodeScenarioBaseline } from '../../services/nodeScenarioBaseline'
-import { decisionSignature, routeTitle } from '../../services/routeDecisions'
+import { decisionSignature } from '../../services/routeDecisions'
 import { recheckBusinessRoute } from '../../services/businessBackupEvaluation'
 import { anchorGraphNode } from '../../services/laneRoutes'
 import { pair, translator } from '../../i18n'
-import { formatKm, routeSignature } from '../../map/compare-model'
+import { routeSignature } from '../../map/compare-model'
 import type { AirspaceGeometry, CompareRoute, GraphLink, GraphNode, RouteQuery } from '../../map/types'
 import type { AppState, Coordinates, Language, ReferenceLane } from '../../types'
-import { Badge, Metric, Modal, Tabs, Toggle } from '../ui'
+import { Badge, Metric, Tabs, Toggle } from '../ui'
 import { MultimodalMapCanvas, type MapOverlay } from '../MultimodalMapCanvas'
 import { RouteLab } from './RouteLab'
 
-const money = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 })
 const compactMoney = new Intl.NumberFormat('en-US', {
   style: 'currency',
   currency: 'USD',
@@ -86,10 +82,10 @@ export function DecisionLabView({
   const lang = state.language
   const t = translator(lang)
   const view = state.decisionView
-  const [briefOpen, setBriefOpen] = useState(false)
   const branch = activeBranch(state.simulation, state.branchId)
   const planningBaseline = nodeScenarioBaseline(branch)
   const result = computeResilience(state.strategies, planningBaseline.dos, planningBaseline.delay)
+  const dosScale = Math.max(36, ...Object.values(result.before), ...Object.values(result.after), ...warehouses.map(w => w.safetyStock))
   const planningBasis = branch
     ? pair(
         '试算取延误区间中点。仓网水位按常态库存、预警（安全线 +2 天）和红线（安全线）映射为 DOS。',
@@ -138,7 +134,6 @@ export function DecisionLabView({
       : (checks?.data?.get(lane) ?? 'checking'),
   }))
   const checkingRoutes = allAdopted.some((route) => route.status === 'checking')
-  const { selectedEvents } = useRiskSelection(state)
   const exportPackage = () => {
     const payload = {
       scenario: t('scenario'),
@@ -160,7 +155,6 @@ export function DecisionLabView({
     link.download = 'resilflow-decision-package.json'
     link.click()
     window.setTimeout(() => URL.revokeObjectURL(url), 1000)
-    setBriefOpen(true)
   }
   const coverageLinks = useMemo(
     () =>
@@ -228,7 +222,7 @@ export function DecisionLabView({
       <Metric
         label={t('resilience')}
         value={`${result.score} → ${result.afterScore}`}
-        tone="good"
+        tone={result.afterScore > result.score ? 'good' : 'plain'}
         icon={<Shield size={16} />}
       />
       <Metric
@@ -242,7 +236,7 @@ export function DecisionLabView({
       <Metric
         label={t('roi')}
         value={`${result.roi}%`}
-        tone={result.roi < 0 ? 'critical' : 'good'}
+        tone={result.roi < 0 ? 'critical' : result.roi > 0 ? 'good' : 'plain'}
         icon={<CircleDollarSign size={16} />}
       />
       <Metric
@@ -253,44 +247,37 @@ export function DecisionLabView({
   )
   return (
     <div className="stage-view">
-      <div className="page-heading">
-        <div>
-          <div className="chip-row">
-            <h1>{t('stage3')}</h1>
-            <Badge tone="violet">{t('playground')}</Badge>
-          </div>
-          <p className="muted" style={{ marginTop: 4 }}>{t('playgroundSubtitle')}</p>
-        </div>
-        <button className="button" onClick={() => setBriefOpen(true)}>
-          <FileText size={15} />
-          {t('brief')}
-        </button>
+      <div className="page-heading lab-heading">
+        <h1>{t('playground')}</h1>
+        <Tabs
+          className="decision-tabs"
+          value={view}
+          onChange={setView}
+          items={[
+            {
+              id: 'routes',
+              label: (
+                <>
+                  <Route size={15} />
+                  {t('routeLab')}
+                </>
+              ),
+            },
+            {
+              id: 'nodes',
+              label: (
+                <>
+                  <Network size={15} />
+                  {t('nodeLab')}
+                </>
+              ),
+            },
+          ]}
+        />
+        <span className="muted" role="status">{lang === 'zh'
+          ? `本次试算 · 已采纳 ${entries.length} 条线路 · 已启用 ${state.strategies.length} 项节点策略`
+          : `Scenario · ${entries.length} adopted routes · ${state.strategies.length} active strategies`}</span>
       </div>
-      <Tabs
-        className="decision-tabs"
-        value={view}
-        onChange={setView}
-        items={[
-          {
-            id: 'routes',
-            label: (
-              <>
-                <Route size={15} />
-                {t('routeLab')}
-              </>
-            ),
-          },
-          {
-            id: 'nodes',
-            label: (
-              <>
-                <Network size={15} />
-                {t('nodeLab')}
-              </>
-            ),
-          },
-        ]}
-      />
       {view === 'routes' && (
         <RouteLab
           state={state}
@@ -321,13 +308,15 @@ export function DecisionLabView({
               >
                 <div className="map-legend">
                   <span>
-                    <i className="legend-dot good" />
+                    <i className="legend-warehouse" />
                     {t('currentWarehouses')}
                   </span>
                   <span>
-                    <i className="legend-diamond" />
+                    <i className="legend-candidate" />
                     {t('candidate')}
                   </span>
+                  <span><i className="legend-dot critical" />{lang === 'zh' ? '触及安全线' : 'At safety floor'}</span>
+                  <span><i className="legend-dot high" />{lang === 'zh' ? '库存预警' : 'Warning'}</span>
                 </div>
               </MultimodalMapCanvas>
             </div>
@@ -335,17 +324,21 @@ export function DecisionLabView({
               <div className="section-head">
                 <h2 title={planningBasis[lang]}>{t('warehouseWater')}</h2>
                 <div className="chip-row">
-                  <Badge>{t('baseline')}</Badge>
+                  <span className="safety-key">{lang === 'zh' ? '安全库存线' : 'Safety stock'}</span>
+                  <Badge>{lang === 'zh' ? '基准库存' : 'Baseline stock'}</Badge>
                   <Badge tone="good">{t('whatIf')}</Badge>
                 </div>
               </div>
               <div className="dos-chart">
                 {warehouses.map((w) => (
                   <div className="dos-row" key={w.id}>
-                    <strong>{anchors[w.anchor].name[lang]}</strong>
+                    <strong>{anchors[w.anchor].name[lang]}
+                      <small>{lang === 'zh' ? '安全线' : 'Floor'} {w.safetyStock} {t('days')}</small>
+                    </strong>
                     <div className="dos-bars">
-                      <i style={{ width: `${(result.before[w.id] / 36) * 100}%` }} />
-                      <i style={{ width: `${Math.min(100, (result.after[w.id] / 36) * 100)}%` }} />
+                      <i style={{ width: `${(result.before[w.id] / dosScale) * 100}%` }} />
+                      <i className={result.after[w.id] <= w.safetyStock ? 'at-floor' : undefined} style={{ width: `${(result.after[w.id] / dosScale) * 100}%` }} />
+                      <b style={{ left: `${(w.safetyStock / dosScale) * 100}%` }} aria-hidden="true" />
                     </div>
                     <span className="code">
                       {result.before[w.id]} → {result.after[w.id]} <small>DOS</small>
@@ -389,6 +382,9 @@ export function DecisionLabView({
               <div className="section-head">
                 <h2>{t('beforeAfter')}</h2>
               </div>
+              <p className="trial-note">{lang === 'zh'
+                ? '仅估算节点策略的影响，已采纳路线不计入下列指标。'
+                : 'Node strategy estimates only. Adopted routes are excluded.'}</p>
               {resilienceMetrics}
               <button className="button primary" onClick={exportPackage} disabled={checkingRoutes}>
                 <ArrowDownToLine size={16} />
@@ -397,103 +393,6 @@ export function DecisionLabView({
             </section>
           </aside>
         </div>
-      )}
-      {briefOpen && (
-        <Modal title={t('brief')} t={t} close={() => setBriefOpen(false)}>
-          <div className="printable">
-            <p className="muted">
-              {t('scenario')} · {formatWindowLabel(state.feedWindow)}
-            </p>
-            <p className="muted">{planningBasis[lang]}</p>
-            <h3>{pair('情景与风险摘要', 'Scenario & risk summary')[lang]}</h3>
-            <div className="chip-row">
-              {selectedEvents.length ? (
-                selectedEvents.map((event) => (
-                  <Badge key={event.id} tone="high">
-                    {event.title[lang]}
-                  </Badge>
-                ))
-              ) : (
-                <span className="muted">
-                  {
-                    pair('未勾选特定风险事件（使用常规基线）', 'No specific risk events selected (baseline)')[
-                      lang
-                    ]
-                  }
-                </span>
-              )}
-            </div>
-            {branch && <p className="muted">{branch.summary[lang]}</p>}
-            {resilienceMetrics}
-            <h3>{t('routes')}</h3>
-            {allAdopted.length ? (
-              <div className="report-list">
-                {allAdopted.map(({ lane, option, status }) => (
-                  <div key={lane}>
-                    <div>
-                      <strong className="code">{lane}</strong>
-                      <small>{routeTitle(option)[lang]}</small>
-                    </div>
-                    {status === 'available' ? (
-                      <Badge tone="good">{formatKm(option.metrics.distanceKm)}</Badge>
-                    ) : (
-                      <Badge tone={status === 'affected' ? 'critical' : 'guarded'}>
-                        {status === 'affected'
-                          ? t('blocked')
-                          : status === 'checking'
-                            ? pair('正在复核', 'Checking')[lang]
-                            : pair('当前条件下未确认', 'Unconfirmed under current settings')[lang]}
-                      </Badge>
-                    )}
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <p className="muted">
-                {
-                  pair(
-                    '暂未采纳替代线路，可在「路径推演」中选择方案并点击「采纳方案」。',
-                    'No alternative routes adopted yet. Select a route in Multimodal routes and click Adopt route.',
-                  )[lang]
-                }
-              </p>
-            )}
-            <h3>{t('whatIf')}</h3>
-            {state.strategies.length ? (
-              <div className="report-list">
-                {strategies
-                  .filter((strategy) => state.strategies.includes(strategy.id))
-                  .map((strategy) => (
-                    <div key={strategy.id}>
-                      <div>
-                        <strong>{strategy.title[lang]}</strong>
-                        <small>{strategy.description[lang]}</small>
-                      </div>
-                      <Badge tone="good">+{strategy.resilience}</Badge>
-                    </div>
-                  ))}
-              </div>
-            ) : (
-              <p className="muted">
-                {
-                  pair(
-                    '暂未开启节点试算策略，可在「节点推演」中开启节点策略开关。',
-                    'No what-if node strategies enabled yet. Toggle strategies in Node planning.',
-                  )[lang]
-                }
-              </p>
-            )}
-            <p>
-              {t('roi')} · <strong className="code">{money.format(result.quarterlyNet)} / Q</strong>
-            </p>
-          </div>
-          {view === 'routes' && (
-            <button className="button primary" onClick={exportPackage} disabled={checkingRoutes}>
-              <ArrowDownToLine size={16} />
-              {t('export')}
-            </button>
-          )}
-        </Modal>
       )}
     </div>
   )

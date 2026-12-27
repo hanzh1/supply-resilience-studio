@@ -3,8 +3,18 @@ import { pair } from '../i18n'
 import { routeModeTitle } from '../map/mode-labels'
 import { routeSignature } from '../map/compare-model'
 import { routeRoleLabel } from './laneRoutes'
-import type { CompareRoute, RouteQuery } from '../map/types'
+import { routingModes, type CompareRoute, type RouteQuery, type RouteMode } from '../map/types'
 import type { AppState, Language, ReferenceLane } from '../types'
+
+// A lane handoff replaces any custom endpoints and stops from the previous trial.
+export function laneSelection(modes: RouteMode[]): AppState['routeSelection'] {
+  const requested = new Set(modes.flatMap(mode => mode.split('-')))
+  if (requested.has('land')) {
+    requested.add('rail')
+    requested.add('road')
+  }
+  return { modes: routingModes.filter(mode => requested.has(mode)), via: [] }
+}
 
 export function currentRouteQuery(state: AppState, laneId = state.laneId): RouteQuery {
   const lane = state.lanes.find(item=>item.id===laneId)

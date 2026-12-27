@@ -543,7 +543,7 @@ export function OntologyGraph3D(props: OntologyGraph3DProps) {
           rec.labelEl.dataset.occluded = 'false'
           continue
         }
-        projVec.copy(rec.currentPos).project(camera)
+        projVec.copy(rec.currentPos).add(rec.labelObj.position).project(camera)
         if (projVec.z > 1) {
           rec.labelEl.dataset.occluded = 'true'
           continue
@@ -551,7 +551,7 @@ export function OntologyGraph3D(props: OntologyGraph3DProps) {
         const sx = (projVec.x * 0.5 + 0.5) * viewW
         const sy = (-projVec.y * 0.5 + 0.5) * viewH
         const name = rec.node.name[curLang]
-        const w = Math.min(180, name.length * 11 + (rec.hasAgent ? 36 : 18))
+        const w = name.length * 12 + (rec.hasAgent ? 56 : 26)
         const h = 24
         const id = rec.node.id
         const isSelected = selId === id

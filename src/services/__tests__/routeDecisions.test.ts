@@ -1,6 +1,8 @@
 import { groupRouteCorridors } from '../../map/routeCorridors'
 import { describe, expect, it } from 'vitest'
-import { matchesRouteQuery, planKey } from '../routeDecisions'
+import { evaluateBusinessLane } from '../businessBackupEvaluation'
+import { lanes } from '../scenarioCatalog'
+import { laneSelection, matchesRouteQuery, planKey } from '../routeDecisions'
 import type { CompareRoute, RouteQuery } from '../../map/types'
 
 const baseQuery: RouteQuery = {
@@ -68,4 +70,22 @@ it('groups shared corridors while separating blocked routes and choosing the hov
   expect(result.renderedMapRoutes[1].muted).toBe(true)
   expect(result.repIdByMemberId.get('a')).toBe('b')
   expect(result.hoveredRouteIds).toEqual(new Set(['a', 'b']))
+})
+
+it('maps affected modes to a clean OD query without custom endpoints or via stops', () => {
+  expect(laneSelection(['sea-air', 'sea'])).toEqual({ modes: ['sea', 'air'], via: [] })
+  expect(laneSelection(['sea-land'])).toEqual({ modes: ['sea', 'rail', 'road'], via: [] })
+  expect(laneSelection(['air'])).toEqual({ modes: ['air'], via: [] })
+})
+
+it('uses the selected objective for system picks and same-mode comparisons without renumbering', () => {
+  const make = (id: string, transitDays: number, costIndex: number) =>
+    makeRoute({ routeId: id, metrics: { transitDays, costIndex, distanceKm: 9000 } })
+  const systemRoutes = [make('S1', 12, 20), make('S2', 3, 75), make('S3', 16, 10)]
+  for (const [objective, expected] of [['balanced', 'S1'], ['fastest', 'S2'], ['cheapest', 'S3']] as const) {
+    const result = evaluateBusinessLane({ query: baseQuery, lanes, nodes: [], systemRoutes, objective, language: 'zh' })
+    expect(result.bestSystemRoute?.routeId).toBe(expected)
+    expect(result.backups.find(item => item.mode === 'sea')?.systemComparisonRoute?.routeId).toBe(expected)
+    expect(systemRoutes.map(route => route.routeId)).toEqual(['S1', 'S2', 'S3'])
+  }
 })

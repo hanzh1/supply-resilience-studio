@@ -1,29 +1,32 @@
 import { lazy, Suspense } from 'react'
-import 'katex/dist/katex.min.css'
 import { Calculator } from 'lucide-react'
 import { severity } from '../../services/scenarioCatalog'
-import { RISK_FORMULA_TEX, RISK_SCORE_FACTORS, formatFactorValue, normalizeFactorRatio } from '../../services/riskScoring'
+import { RISK_SCORE_FACTORS, formatFactorValue, normalizeFactorRatio } from '../../services/riskScoring'
 import type { Translator } from '../../i18n'
 import type { Language, RiskEvent, RiskScoreBreakdown } from '../../types'
 import { Badge, Modal } from '../ui'
 
-export { RISK_FORMULA_TEX } from '../../services/riskScoring'
-
-// Vite renders the always-visible formula with the same KaTeX version as the detail views.
-declare const __RISK_FORMULA_HTML__: string
 const DetailFormula = lazy(() => import('./DetailFormula'))
 
 export const RISK_FORMULA_DISPLAY_TEX =
   'R(t) = \\operatorname{clip}_{[0, 100]}\\!\\Bigl(H \\times C_{\\mathrm{event}} \\times T(t) \\times E\\Bigr)'
 
 export function MathFormula(props: { tex: string; display?: boolean; className?: string }) {
-  if (props.tex === RISK_FORMULA_TEX && !props.display && !props.className) {
-    return <span className="math-formula is-inline" dangerouslySetInnerHTML={{ __html: __RISK_FORMULA_HTML__ }} />
-  }
   return (
     <Suspense fallback={null}>
       <DetailFormula {...props} />
     </Suspense>
+  )
+}
+
+export function ScoreTierLegend({ language }: { language: Language }) {
+  const zh = language === 'zh'
+  return (
+    <span className="score-tier-legend">
+      <span className="tone-critical"><i />{zh ? '危急 ≥85' : 'Critical ≥85'}</span>
+      <span className="tone-high"><i />{zh ? '高风险 75–84' : 'High 75–84'}</span>
+      <span className="tone-guarded"><i />{zh ? '警戒 <75' : 'Guarded <75'}</span>
+    </span>
   )
 }
 
@@ -43,7 +46,7 @@ export function RiskScoreModelModal({
 
   return (
     <Modal
-      title={zh ? '风险评分模型' : 'Risk Scoring Model'}
+      title={zh ? '事件评分说明' : 'Event scoring'}
       close={close}
       t={t}
       className="score-model-modal"
@@ -51,16 +54,12 @@ export function RiskScoreModelModal({
       <div className="score-formula-hero">
         <div className="score-formula-label">
           <Calculator size={14} />
-          <span>{zh ? '综合动态风险分计算公式' : 'Composite Dynamic Risk Formula'}</span>
+          <span>{zh ? '四项因子相乘，结果四舍五入，分数限定在 0–100 分。' : 'Multiply the four factors, round to the nearest integer and limit the score to 0–100.'}</span>
         </div>
         <div className="score-formula-math">
           <MathFormula tex={RISK_FORMULA_DISPLAY_TEX} display />
         </div>
-        <div className="score-tier-legend">
-          <span className="tone-critical"><i />{zh ? '≥ 85 危急' : '≥ 85 Critical'}</span>
-          <span className="tone-high"><i />{zh ? '75–84 高风险' : '75–84 High'}</span>
-          <span className="tone-guarded"><i />{zh ? '< 75 警戒' : '< 75 Guarded'}</span>
-        </div>
+        <ScoreTierLegend language={language} />
       </div>
 
       <div className="score-factor-grid">

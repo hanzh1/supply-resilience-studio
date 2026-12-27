@@ -28,7 +28,7 @@ import { createId } from '../id'
 import type { AppState, CopilotAction, CopilotMessage, Localized, Stage } from '../types'
 import { Badge } from './ui'
 
-const prompts: Record<Stage | 'playground', { intent: string; label: Localized }[]> = {
+const prompts: Record<Stage | 'routes' | 'nodes' | 'atlas', { intent: string; label: Localized }[]> = {
   1: [
     { intent: 'risks', label: pair('总结核心风险', 'Summarize critical risks') },
     { intent: 'lanes', label: pair('哪些线路受影响？', 'Which lanes are exposed?') },
@@ -39,10 +39,19 @@ const prompts: Record<Stage | 'playground', { intent: string; label: Localized }
     { intent: 'inventory', label: pair('哪些仓库存告急？', 'Which warehouses are at risk?') },
     { intent: 'run', label: pair('重新运行推演', 'Re-run the simulation') },
   ],
-  playground: [
-    { intent: 'routes', label: pair('对比当前线路方案', 'Compare routes for this lane') },
+  routes: [
+    { intent: 'routes', label: pair('哪条替代路线最快？', 'Find the fastest alternative') },
+    { intent: 'lanes', label: pair('哪些线路受影响？', 'Which lanes are exposed?') },
+    { intent: 'selection', label: pair('查看已采纳线路', 'Show adopted routes') },
+  ],
+  nodes: [
+    { intent: 'inventory', label: pair('哪些仓库需要关注？', 'Which warehouses are at risk?') },
     { intent: 'nodes', label: pair('试算塞拉莱前置仓', 'Evaluate the Salalah hub') },
-    { intent: 'brief', label: pair('总结已采纳方案', 'Summarize adopted decisions') },
+    { intent: 'selection', label: pair('查看已启用策略', 'Show active strategies') },
+  ],
+  atlas: [
+    { intent: 'lanes', label: pair('查受影响线路', 'Show affected lanes') },
+    { intent: 'risks', label: pair('总结核心风险', 'Summarize critical risks') },
   ],
 }
 export async function buildCopilotReply(
@@ -90,7 +99,7 @@ export async function buildCopilotReply(
       : /勾选|选中|select/.test(question.toLowerCase()) && /事件|event/.test(question.toLowerCase())
         ? 'select'
         : /采纳方案|brief|summary of dec|adopted|已采纳/.test(question.toLowerCase())
-          ? 'brief'
+          ? 'selection'
           : /库存|缺货|inventory|stock|warehouse/.test(question.toLowerCase()) &&
               !/塞拉莱|salalah/.test(question.toLowerCase())
             ? 'inventory'
@@ -189,7 +198,7 @@ export async function buildCopilotReply(
               ? `Warehouses to watch: ${atRisk.map((w) => `${w.warehouse.en} (${inventoryLabels[w.level].en})`).join(', ')}.`
               : 'Every warehouse has a healthy inventory level in this branch.',
           ),
-      actions: [next('playground')],
+      actions: [action('inventory', pair('试算节点策略', 'Try node strategies'), { type: 'playground', view: 'nodes' })],
       entities: atRisk.flatMap((w) => (w.inventoryAnchor ? [w.inventoryAnchor] : [])),
     },
     routes: {
@@ -202,7 +211,7 @@ export async function buildCopilotReply(
           : query.modes.length
             ? pair('当前条件下无可用替代线路。', 'No alternative satisfies the current settings.')
             : pair('请先在路径推演中选择运输方式。', 'Select a transport mode in the route lab first.'),
-      actions: adopt ? [adopt, next('playground')] : [next('playground')],
+      actions: [...(adopt ? [adopt] : []), action('routes', pair('打开路径推演', 'Open route planning'), { type: 'playground', view: 'routes' })],
       entities: [lane],
     },
     nodes: {
@@ -213,10 +222,10 @@ export async function buildCopilotReply(
       actions: [node, next('playground')],
       entities: [mentionedStrategy.anchor],
     },
-    brief: {
+    selection: {
       answer: pair(
-        `当前包包含 ${Object.keys(state.adoptedRoutes).length} 条采纳线路和 ${state.strategies.length} 项节点策略。仓网韧性评分为 ${result.afterScore}，季度净收益估算 USD ${result.quarterlyNet.toLocaleString('en-US')}。`,
-        `The package contains ${Object.keys(state.adoptedRoutes).length} adopted routes and ${state.strategies.length} node strategies. Network resilience is ${result.afterScore}, with an estimated net quarterly benefit of US$${result.quarterlyNet.toLocaleString('en-US')}.`,
+        `已采纳线路 · ${Object.values(state.adoptedRoutes).map(({query, option}) => planLabel(query, 'zh', state.lanes) + '（' + routeTitle(option).zh + '）').join('、') || '暂无'}。已启用节点策略 · ${strategies.filter(s => state.strategies.includes(s.id)).map(s => s.title.zh).join('、') || '暂无'}。`,
+        `${Object.keys(state.adoptedRoutes).length} adopted routes and ${state.strategies.length} active strategies.`,
       ),
       actions: [next('playground')],
       entities: [
@@ -265,13 +274,13 @@ export function CopilotPanel({
   execute: (action: CopilotAction) => Promise<boolean>
 }) {
   const t = translator(state.language)
-  const activePromptKey: Stage | 'playground' = playgroundOpen ? 'playground' : state.stage
+  const activePromptKey = atlasOpen ? 'atlas' : playgroundOpen ? state.decisionView : state.stage
   const contextLabel = atlasOpen
     ? state.language === 'zh'
       ? '全球航网'
       : 'Network Atlas'
     : playgroundOpen
-      ? t('playground')
+      ? t(state.decisionView === 'routes' ? 'routeLab' : 'nodeLab')
       : t(state.stage === 1 ? 'stage1' : 'stage2')
   const [input, setInput] = useState('')
   const [mention, setMention] = useState(false)
@@ -330,9 +339,8 @@ export function CopilotPanel({
           <Badge>
             {state.selectedEventIds.length} {t('eventsSelected')}
           </Badge>
-          <Badge>
-            <span className="code">{state.laneId}</span>
-          </Badge>
+          {activePromptKey === 'routes' && <Badge>{planLabel(currentRouteQuery(state), state.language, state.lanes)}</Badge>}
+          {activePromptKey === 'nodes' && <Badge>{state.strategies.length} {t('active')}</Badge>}
         </div>
       </div>
       <div className="copilot-body" ref={body} aria-live="polite">
