@@ -1,9 +1,11 @@
+import { RiskTimeline } from './RiskTimeline'
+import { eventWindow, eventsInRange } from '../../services/riskTimeline'
 import { EventText } from './EventText'
 import { activeBranch, formatDelay, simulationTracks } from '../../services/simulationContext'
 import { usePopover } from '../../hooks/usePopover'
 import { CompactEventCard, iconByChannel, type EventPanel } from './CompactEventCard'
 import { useRiskSelection } from '../../hooks/useRiskSelection'
-import { useMemo, useState, type FormEvent } from 'react'
+import { Fragment, useMemo, useState, type FormEvent } from 'react'
 import {
   ArrowRight,
   Calculator,
@@ -12,21 +14,19 @@ import {
   Globe2,
   Hash,
   Layers,
-  ListFilter,
   Plus,
   Radio,
   Search,
   Settings2,
-  Ship,
   X,
 } from 'lucide-react'
 import { anchors, avoidanceIds, channels, endpointDisplayName, isCriticalEvent, laneLabel, severity, stampLabel, uniqueLanes } from '../../services/scenarioCatalog'
-import { deriveSignals, filterEventsByPeriod } from '../../services/riskIntelligenceService'
+import { deriveSignals, eventDateKey } from '../../services/riskIntelligenceService'
 import { avoidanceCounts, replaceVisibleSelection } from '../../services/riskSelection'
 import { groupRiskEventsForMap } from '../../services/riskMapMarkers'
 import { pair, translator } from '../../i18n'
 import { createId } from '../../id'
-import type { AppState, Channel, Coordinates, NewsSource, SourceCategory, WatchlistKeyword } from '../../types'
+import type { AppState, RiskFeedWindow, Channel, Coordinates, NewsSource, SourceCategory, WatchlistKeyword } from '../../types'
 import { Badge, Modal, Tabs, Toggle } from '../ui'
 import { countPathsByLeg, isDistributionLeg } from '../../map/legUsage'
 import { MultimodalMapCanvas, type MapOverlay, type MapRoute } from '../MultimodalMapCanvas'
@@ -41,8 +41,6 @@ import { MathFormula, RiskScoreModelModal } from './RiskScoreBreakdown'
 import { RISK_SCORE_FACTORS, formatFactorValue } from '../../services/riskScoring'
 
 const categories: SourceCategory[] = ['world', 'regional', 'trade', 'shipping', 'official', 'weather', 'market']
-const periods = [{ id: '24h', days: 1 }, { id: '3d', days: 3 }, { id: '7d', days: 8 }, { id: 'all', days: Infinity }] as const
-const riskMapExtent: Coordinates[] = [[-12, -29], [118, 36]]
 const markerOffsets: [number, number][] = [[34, -8], [-14, 20], [-11, -21], [30, 17], [-15, 2], [-19, -8]]
 const extraMapHubs = ['city:CNGGZ', 'city:CNSNZ', 'city:HKHKG', 'city:AEDXB', 'city:SARUH', 'city:EGCAI', 'city:KWKWI', 'city:QADOH', 'city:OMMCT', 'city:BHAMH'] as const
 const hubOffsets: Partial<Record<typeof extraMapHubs[number], [number, number]>> = {
@@ -78,7 +76,7 @@ export function RiskIntelligenceView({
   setWatchlist: (watchlist: WatchlistKeyword[]) => void
   openAtlas: () => void
 }) {
-  const { language, events, feedWindow, selectedEventIds, sources, watchlist } = state
+  const { language, events, selectedEventIds, sources, watchlist } = state
   const t = translator(language)
   const zh = language === 'zh'
   const [enabledLayers, setEnabledLayers] = useState<GraphLayer[]>([])
@@ -91,7 +89,7 @@ export function RiskIntelligenceView({
   const [channel, setChannel] = useState<'all' | Channel>('all')
   const [signalsOpen, setSignalsOpen] = useState(false)
   const [watchlistOpen, setWatchlistOpen] = useState(false)
-  const [period, setPeriod] = useState<typeof periods[number]['id']>('all')
+  const [period, setPeriod] = useState<RiskFeedWindow | null>(null)
   const [sourceOpen, setSourceOpen] = useState(false)
   const [sourceCategory, setSourceCategory] = useState<'all' | SourceCategory>('all')
   const [query, setQuery] = useState('')
@@ -112,24 +110,22 @@ export function RiskIntelligenceView({
   const [highOnly, setHighOnly] = useState(false)
   const [scoreModelOpen, setScoreModelOpen] = useState(false)
 
-  const periodDays = periods.find(item => item.id === period)!.days
-  const periodEvents = useMemo(
-    () => filterEventsByPeriod(events, feedWindow, periodDays),
-    [events, feedWindow, periodDays],
-  )
-  const { enabledKeywords, keyword, isKeywordNarrowed, scopedEvents } = useMemo(() => {
+  const extent = useMemo(() => eventWindow(events), [events])
+  const range = period && extent && period.start >= extent.start && period.end <= extent.end ? period : extent
+  const { enabledKeywords, keyword, isKeywordNarrowed, keywordEvents } = useMemo(() => {
     const enabledKeywords = watchlist.filter(item => item.enabled)
     const enabledEventIds = new Set(enabledKeywords.flatMap(item => item.eventIds))
     const keyword = enabledKeywords.find(item => item.id === activeKeyword)
     const isKeywordNarrowed = Boolean(keyword) || (keywordFilterOnly && enabledKeywords.length < watchlist.length)
-    const scopedEvents = periodEvents.filter(event =>
+    const keywordEvents = events.filter(event =>
       keyword ? keyword.eventIds.includes(event.id) : !keywordFilterOnly || enabledEventIds.has(event.id),
     )
-    return { enabledKeywords, keyword, isKeywordNarrowed, scopedEvents }
-  }, [watchlist, activeKeyword, keywordFilterOnly, periodEvents])
-  const filtered = useMemo(() => {
+    return { enabledKeywords, keyword, isKeywordNarrowed, keywordEvents }
+  }, [watchlist, activeKeyword, keywordFilterOnly, events])
+  const scopedEvents = useMemo(() => eventsInRange(keywordEvents, range), [keywordEvents, range])
+  const matching = useMemo(() => {
     const q = eventQuery.trim().toLowerCase()
-    return scopedEvents.filter(event => {
+    return keywordEvents.filter(event => {
       if (channel !== 'all' && event.channel !== channel && !(channel === 'maritime' && event.channel === 'policy')) {
         return false
       }
@@ -151,8 +147,17 @@ export function RiskIntelligenceView({
       }
       return true
     })
-  }, [scopedEvents, channel, selectedOnly, highOnly, selectedEventIds, eventQuery, language, state.lanes])
+  }, [keywordEvents, channel, selectedOnly, highOnly, selectedEventIds, eventQuery, language, state.lanes])
 
+  const filtered = useMemo(() => eventsInRange(matching, range), [matching, range])
+  const dayCounts = useMemo(() => {
+    const counts = new Map<string, number>()
+    for (const event of filtered) {
+      const day = eventDateKey(event.date)
+      counts.set(day, (counts.get(day) ?? 0) + 1)
+    }
+    return counts
+  }, [filtered])
   const signals = useMemo(() => deriveSignals(events), [events])
   const enabledSources = useMemo(
     () => new Set(sources.filter(source => source.enabled).map(source => source.name)),
@@ -179,7 +184,7 @@ export function RiskIntelligenceView({
 
   const clearFilters = () => {
     setChannel('all')
-    setPeriod('all')
+    setPeriod(null)
     setActiveKeyword(null)
     setKeywordFilterOnly(false)
     setEventQuery('')
@@ -263,6 +268,9 @@ export function RiskIntelligenceView({
   )
   const hasDistribution = visibleRoutes.some(route => route.legs.some(isDistributionLeg))
   const visibleModes = detectedModes.length || hasDistribution ? detectedModes : (['sea', 'air'] as const)
+  const routeGeometry = useMemo(() => visibleRoutes.flatMap(route =>
+    route.legs.flatMap(leg => leg.geometry ?? []),
+  ), [visibleRoutes])
   const selectedGeometry = selectedRoute
     ? (selectedRouteObj?.legs.flatMap(leg => leg.geometry ?? []) ?? [])
     : selectedLaneId
@@ -454,6 +462,17 @@ export function RiskIntelligenceView({
         <div className="risk-heading-title">
           <h1>{zh ? '中东非供应链风险' : 'MEA supply chain risk'}</h1>
         </div>
+        <div className="risk-feed-tools" role="group" aria-label="信号与订阅">
+          <button type="button" className={isKeywordNarrowed ? 'active' : ''} onClick={() => setWatchlistOpen(true)}>
+            <Hash size={19} />{t('watchlist')}<span>{enabledKeywords.length}/{watchlist.length}</span>
+          </button>
+          <button type="button" onClick={() => setSignalsOpen(true)}>
+            <Radio size={19} />{t('rawSignals')}<span>{visibleSignals.length}</span>
+          </button>
+          <button type="button" onClick={() => setSourceOpen(true)}>
+            <Settings2 size={19} />{t('sources')}<span>{enabledSources.size}</span>
+          </button>
+        </div>
       </div>
       <div className="risk-summary surface">
         <div className="risk-figures" aria-live="polite">
@@ -475,19 +494,11 @@ export function RiskIntelligenceView({
         <aside className="risk-event-rail surface" aria-label={t('eventTab')}>
           <div className="rail-head">
             <div className="rail-title">
-              <ListFilter size={15} />
               <h2>{t('eventTab')}</h2>
               <Badge tone="plain">{zh ? `${filtered.length} 条` : filtered.length}</Badge>
               <div className="rail-title-actions">
-                <button
-                  type="button"
-                  className="rail-head-btn"
-                  aria-haspopup="dialog"
-                  onClick={() => setScoreModelOpen(true)}
-                  title={zh ? '事件评分说明与公式' : 'Event scoring & formula'}
-                >
-                  <Calculator size={13} />
-                  {zh ? '评分' : 'Score'}
+                <button className="rail-head-btn" aria-haspopup="dialog" onClick={() => setScoreModelOpen(true)}>
+                  <Calculator size={13} />{zh ? '评分说明' : 'Score'}
                 </button>
                 <button
                   type="button"
@@ -500,19 +511,9 @@ export function RiskIntelligenceView({
                 </button>
               </div>
             </div>
-            <div className="rail-tools" aria-label={zh ? '信号与订阅' : 'Signals and subscriptions'}>
-              <button type="button" className={isKeywordNarrowed ? 'active' : ''} onClick={() => setWatchlistOpen(true)}>
-                <Hash size={13} />{t('watchlist')}<span>{enabledKeywords.length}/{watchlist.length}</span>
-              </button>
-              <button type="button" onClick={() => setSignalsOpen(true)}>
-                <Radio size={13} />{t('rawSignals')}<span>{visibleSignals.length}</span>
-              </button>
-              <button type="button" onClick={() => setSourceOpen(true)}>
-                <Settings2 size={13} />{t('sources')}<span>{enabledSources.size}</span>
-              </button>
-            </div>
           </div>
 
+          {extent && range && <RiskTimeline events={matching} extent={extent} range={range} onChange={setPeriod} />}
           <div className="rail-search-row">
             <div className="rail-search-box">
               <Search size={13} />
@@ -534,31 +535,17 @@ export function RiskIntelligenceView({
                 </button>
               )}
             </div>
-            <button
-              type="button"
-              className={`chip rail-quick-chip ${selectedOnly ? 'active' : ''}`}
-              aria-pressed={selectedOnly}
-              onClick={() => setSelectedOnly(v => !v)}
-            >
-              {zh ? '已选' : 'Sel'}
-            </button>
-            <button
-              type="button"
-              className={`chip rail-quick-chip ${highOnly ? 'active' : ''}`}
-              aria-pressed={highOnly}
-              onClick={() => setHighOnly(v => !v)}
-            >
-              {zh ? '高危+' : 'High+'}
-            </button>
+            <label className="rail-filter"><input type="checkbox" checked={selectedOnly} onChange={() => setSelectedOnly(v => !v)} />已选</label>
+            <label className="rail-filter" title="高危及以上"><input type="checkbox" checked={highOnly} onChange={() => setHighOnly(v => !v)} />高危+</label>
           </div>
 
           <div className="rail-channels">
             {([
-              { id: 'all', label: 'all', Icon: ListFilter },
-              { id: 'maritime', label: 'geopolitics', Icon: Ship },
-              { id: 'weather', label: 'weather', Icon: iconByChannel.weather },
-              { id: 'market', label: 'market', Icon: iconByChannel.market },
-            ] as const).map(({ id, label, Icon }) => {
+              { id: 'all', label: 'all', short: '全部' },
+              { id: 'maritime', label: 'geopolitics', short: '地缘与航道' },
+              { id: 'weather', label: 'weather', short: '气象与港口' },
+              { id: 'market', label: 'market', short: '市场' },
+            ] as const).map(({ id, label, short }) => {
               const count = scopedEvents.filter(e => id === 'all' || e.channel === id || (id === 'maritime' && e.channel === 'policy')).length
               return (
                 <button
@@ -568,8 +555,7 @@ export function RiskIntelligenceView({
                   aria-pressed={channel === id}
                   className={`chip rail-channel-chip ${channel === id ? 'active' : ''}`}
                 >
-                  <Icon size={13} />
-                  <span>{t(label)}</span>
+                  <span title={t(label)}>{zh ? short : t(label)}</span>
                   <small className="tnum">{count}</small>
                 </button>
               )
@@ -600,7 +586,7 @@ export function RiskIntelligenceView({
           </div>
 
           <div className="rail-selection" role="group" aria-label={zh ? '批量选择事件' : 'Bulk selection'}>
-            <span className="tnum">{zh ? '当前' : 'Visible'} {visibleSelected}/{filtered.length}</span>
+            <span className="tnum">{zh ? '已选' : 'Visible'} {visibleSelected}/{filtered.length}</span>
             <button className="rail-head-btn" disabled={visibleSelected === filtered.length}
               onClick={() => selectVisible(filtered)}>
               {zh ? '全选' : 'All'}
@@ -625,9 +611,11 @@ export function RiskIntelligenceView({
           )}
           <div className="rail-event-list">
             {filtered.length ? (
-              filtered.map(event => (
+              filtered.map((event, i) => (
+              <Fragment key={event.id}>
+                {(!i || eventDateKey(filtered[i - 1].date) !== eventDateKey(event.date)) &&
+                  <div className="rail-day">{eventDateKey(event.date)}<span>{dayCounts.get(eventDateKey(event.date))} 条</span></div>}
                 <CompactEventCard
-                  key={event.id}
                   event={event}
                   lanes={state.lanes}
                   language={language}
@@ -644,6 +632,7 @@ export function RiskIntelligenceView({
                   detailsOpen={Boolean(openDetails[event.id])}
                   onToggleDetails={() => setOpenDetails(current => ({ ...current, [event.id]: !current[event.id] }))}
                 />
+              </Fragment>
               ))
             ) : (
               hiddenCount > 0 && <div className="empty">{t('noEvents')}</div>
@@ -699,7 +688,6 @@ export function RiskIntelligenceView({
                 <button type="button" className="text-button" onClick={openAtlas}>
                   {zh ? '全球航网 ↗' : 'Open Network Atlas ↗'}
                 </button>
-                <Tabs className="compact" value={period} onChange={setPeriod} items={periods.map(item => ({ id: item.id, label: item.id === 'all' ? t('all') : item.id }))} />
               </div>
             </div>
 
@@ -774,7 +762,7 @@ export function RiskIntelligenceView({
               markers={markers}
               height="clamp(380px, 46vh, 500px)"
               responsiveFit
-              fitPoints={selectedGeometry?.length ? selectedGeometry : riskMapExtent}
+              fitPoints={selectedGeometry?.length ? selectedGeometry : routeGeometry}
               fitKey={`${currentMode}:${selectedRoute ?? selectedLaneId ?? 'risk-context'}`}
               hoveredId={hoveredMapId}
               selectedRoute={selectedRoute ?? undefined}

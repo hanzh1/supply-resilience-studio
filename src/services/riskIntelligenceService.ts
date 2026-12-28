@@ -31,8 +31,8 @@ export function deriveTimelineDates(window: RiskFeedWindow): string[] {
     return [window.end || window.start].filter(Boolean)
   }
   const dates: string[] = []
-  const cursor = new Date(Math.max(start.getTime(), end.getTime() - 30 * 86400000))
-  while (cursor <= end && dates.length < 31) {
+  const cursor = new Date(start)
+  while (cursor <= end) {
     dates.push(cursor.toISOString().slice(0, 10))
     cursor.setUTCDate(cursor.getUTCDate() + 1)
   }
@@ -42,7 +42,6 @@ export function deriveTimelineDates(window: RiskFeedWindow): string[] {
 export function filterEventsByPeriod<T extends Pick<RiskEvent, 'date'>>(
   events: T[], window: RiskFeedWindow, days: number,
 ): T[] {
-  // The timeline is capped at 31 days. “All” must include the entire loaded feed.
   if (days === Infinity) return events
   const dates = deriveTimelineDates(window)
   const start = dates[Math.max(0, dates.length - days)] ?? window.start

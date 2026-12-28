@@ -132,9 +132,6 @@ export function CompactEventCard({
               {laneCount}
               {zh ? '线' : 'L'}
             </span>
-            <time className="code muted" dateTime={event.date} title={`${eventTime} UTC`}>
-              {eventTime}
-            </time>
             <button
               type="button"
               className="text-button rail-compact-expand"
