@@ -7,6 +7,7 @@ import type {
   Channel,
   NodeStrategy,
   ReferenceLane,
+  RiskEvent,
   WarehouseBaseline,
 } from '../types'
 
@@ -31,6 +32,9 @@ export const channels: Channel[] = ['maritime', 'policy', 'weather', 'market']
 export { exposureRank, uniqueLanes } from './riskSelection'
 export const stampLabel = (stamp: string) => stamp.slice(5, 16).replace('T', ' ') + ' UTC'
 export const severity = (score: number) => (score >= 85 ? 'critical' : score >= 75 ? 'high' : 'guarded')
+
+export const isCriticalEvent = (event: Pick<RiskEvent, 'score' | 'direction'>) =>
+  event.direction !== 'positive' && severity(event.score) === 'critical'
 
 export const topLanes: string[] = scenario.topLanes
 export const endpointAnchor = (id: string) => sites[id] ?? id

@@ -20,8 +20,8 @@ import {
   Ship,
   X,
 } from 'lucide-react'
-import { anchors, avoidanceIds, channels, endpointDisplayName, laneLabel, severity, stampLabel, uniqueLanes } from '../../services/scenarioCatalog'
-import { deriveSignals, deriveTimelineDates, eventDateKey } from '../../services/riskIntelligenceService'
+import { anchors, avoidanceIds, channels, endpointDisplayName, isCriticalEvent, laneLabel, severity, stampLabel, uniqueLanes } from '../../services/scenarioCatalog'
+import { deriveSignals, filterEventsByPeriod } from '../../services/riskIntelligenceService'
 import { pair, translator } from '../../i18n'
 import { createId } from '../../id'
 import type { AppState, Channel, Coordinates, NewsSource, SourceCategory, WatchlistKeyword } from '../../types'
@@ -83,7 +83,6 @@ export function RiskIntelligenceView({
   const { loaded, errors } = useGraphLayers(enabledLayers)
   const contextLoader = useMemo(() => () => loadRiskLaneRoutes(state.lanes), [state.lanes])
   const context = useMapResource(contextLoader, { keepPreviousData: true })
-  const timelineDates = useMemo(() => deriveTimelineDates(feedWindow), [feedWindow])
   const [channel, setChannel] = useState<'all' | Channel>('all')
   const [signalsOpen, setSignalsOpen] = useState(false)
   const [watchlistOpen, setWatchlistOpen] = useState(false)
@@ -103,26 +102,21 @@ export function RiskIntelligenceView({
   const [expanded, setExpanded] = useState<Partial<Record<string, EventPanel>>>({})
   const [scoreModelOpen, setScoreModelOpen] = useState(false)
 
-  const latestDate = timelineDates[timelineDates.length - 1] ?? feedWindow.end
   const periodDays = periods.find(item => item.id === period)!.days
-  const startDate = periodDays === Infinity
-    ? timelineDates[0] ?? feedWindow.start
-    : timelineDates[Math.max(0, timelineDates.length - periodDays)] ?? feedWindow.start
+  const periodEvents = useMemo(
+    () => filterEventsByPeriod(events, feedWindow, periodDays),
+    [events, feedWindow, periodDays],
+  )
   const { enabledKeywords, keyword, isKeywordNarrowed, scopedEvents } = useMemo(() => {
     const enabledKeywords = watchlist.filter(item => item.enabled)
     const enabledEventIds = new Set(enabledKeywords.flatMap(item => item.eventIds))
     const keyword = enabledKeywords.find(item => item.id === activeKeyword)
     const isKeywordNarrowed = Boolean(keyword) || (keywordFilterOnly && enabledKeywords.length < watchlist.length)
-    const scopedEvents = events.filter(event => {
-      const eventDate = eventDateKey(event.date)
-      return (
-        eventDate <= latestDate &&
-        eventDate >= startDate &&
-        (keyword ? keyword.eventIds.includes(event.id) : (!keywordFilterOnly || enabledEventIds.has(event.id)))
-      )
-    })
+    const scopedEvents = periodEvents.filter(event =>
+      keyword ? keyword.eventIds.includes(event.id) : !keywordFilterOnly || enabledEventIds.has(event.id),
+    )
     return { enabledKeywords, keyword, isKeywordNarrowed, scopedEvents }
-  }, [watchlist, activeKeyword, keywordFilterOnly, events, latestDate, startDate])
+  }, [watchlist, activeKeyword, keywordFilterOnly, periodEvents])
   const filtered = useMemo(() => scopedEvents.filter(event =>
     channel === 'all' || event.channel === channel || (channel === 'maritime' && event.channel === 'policy'),
   ), [scopedEvents, channel])
@@ -165,7 +159,7 @@ export function RiskIntelligenceView({
   const { selectedEvents, laneIds } = useRiskSelection(state)
   const branch = state.simulationStatus === 'ready' ? activeBranch(state.simulation, state.branchId) : undefined
   const round = branch && state.simulation?.rounds.find(item => item.branches.includes(branch))
-  const criticalCount = selectedEvents.filter(event => severity(event.score) === 'critical').length
+  const criticalCount = selectedEvents.filter(isCriticalEvent).length
   const atRisk = branch?.warehouses.length ? branch.warehouses.filter(warehouse => warehouse.level !== 'healthy').length : undefined
   const pending = state.simulationStatus === 'loading' ? '…' : '—'
   const hiddenCount = selectedEvents.filter(event => !filtered.includes(event)).length

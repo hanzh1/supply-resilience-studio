@@ -39,6 +39,20 @@ export function deriveTimelineDates(window: RiskFeedWindow): string[] {
   return dates
 }
 
+export function filterEventsByPeriod<T extends Pick<RiskEvent, 'date'>>(
+  events: T[], window: RiskFeedWindow, days: number,
+): T[] {
+  // The timeline is capped at 31 days. “All” must include the entire loaded feed.
+  if (days === Infinity) return events
+  const dates = deriveTimelineDates(window)
+  const start = dates[Math.max(0, dates.length - days)] ?? window.start
+  const end = dates[dates.length - 1] ?? window.end
+  return events.filter(event => {
+    const date = eventDateKey(event.date)
+    return date >= start && date <= end
+  })
+}
+
 export interface RegionRankingEntry {
   id: string
   name: Localized

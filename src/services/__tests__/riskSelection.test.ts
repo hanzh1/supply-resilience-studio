@@ -1,7 +1,7 @@
 import { buildRecentNewsEvents } from '../newsSnapshotService'
 import { expect, it } from 'vitest'
 import { deriveRiskSelection } from '../riskSelection'
-import { lanes } from '../scenarioCatalog'
+import { isCriticalEvent, lanes } from '../scenarioCatalog'
 import type { RiskEvent } from '../../types'
 
 const events = buildRecentNewsEvents(lanes)
@@ -39,4 +39,10 @@ it('retains feed order and the strongest exposure for each lane and mode', () =>
     laneIds: [],
     avoidance: [],
   })
+})
+
+it('selects all critical risks regardless of position and allows an empty selection', () => {
+  const feed = [84, 63, 85, 99, 91].map(score => ({ ...events[0], score, direction: 'negative' as const }))
+  expect(feed.filter(isCriticalEvent).map(event => event.score)).toEqual([85, 99, 91])
+  expect([...feed.slice(0, 2), { ...events[0], score: 99, direction: 'positive' as const }].filter(isCriticalEvent)).toEqual([])
 })

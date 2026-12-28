@@ -4,7 +4,7 @@ import { TopBar } from './components/TopBar'
 import { RiskIntelligenceView } from './components/stage1/RiskIntelligenceView'
 import { buildCopilotReply, CopilotPanel } from './components/CopilotPanel'
 import { readBrowserLanes, readProjectLanes } from './services/laneCatalogStorage'
-import { topLanes } from './services/scenarioCatalog'
+import { isCriticalEvent, topLanes } from './services/scenarioCatalog'
 import { deriveRiskSelection } from './services/riskSelection'
 import { useSimulation } from './hooks/useSimulation'
 import { multimodalDataService } from './services/multimodalDataService'
@@ -30,7 +30,7 @@ function initialState(): AppState {
   const savedBrief = readPreference('scenarioBrief')
   const lanes = readBrowserLanes()
   const feed = riskIntelligenceService.getSnapshot(lanes)
-  const initialEvents = feed.events.slice(0, 2).map((event) => event.id)
+  const initialEvents = feed.events.filter(isCriticalEvent).map((event) => event.id)
   return {
     stage: 1,
     language: readPreference('language') === 'en' ? 'en' : 'zh',
