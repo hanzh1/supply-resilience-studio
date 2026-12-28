@@ -24,7 +24,11 @@ const closed =
 const uncertain =
   /封锁风险|关闭风险|封锁威胁|面临|或将|恐将|拟封|疑似|风险升高|risk of|could close|没有|不会|并未|尚未|无需|不需|未封|未关闭|未被|未发生|不受|并非|取消|解除|恢复|可能|预计|计划|假设|一旦|如果|传闻|辟谣|reopen|not closed|may close|no blockade|not blocked/i
 const warning =
-  /通行风险|窗口收紧|通行受限|保费上涨|保险.*上调|战争险|风险升级|避让通告|评估绕航|risk rises|restricted transit/i
+  /通行风险|窗口收紧|通行受限|保费上涨|保险.*上调|战争险|风险升级|避让通告|评估绕航|暂停通行|暂停航行|暂停停靠|risk rises|restricted transit/i
+
+const disruption = /拥堵|排队|积压|滞留|延误|拥塞|候泊|作业受阻|congestion|delays?/i
+const diversion = /改绕|改道经|改道至|改经|绕行|改靠|备选|替代|备用|alternative port/i
+const suspension = /暂停(?:途经|经过|经由|通过|穿越|停靠|过|经)|停止(?:途经|经过|经由|通过|穿越)|避开|绕开/
 
 export function createEventMatcher(graph: EventGraph, catalog: Record<string, Anchor>) {
   const nodes = new Map(graph.nodes.map((node) => [node.id, node]))
@@ -66,7 +70,9 @@ export function createEventMatcher(graph: EventGraph, catalog: Record<string, An
     const related = direct.length ? direct : entities.flatMap(adjacentPorts)
     const clauses = text
       .split(/[。；，！!?;,.\n]|但|而非/)
-      .filter((part) => !/改靠|备选|替代|备用|恢复通行|解除封锁|alternative port/i.test(part))
+      .filter((part) => !/恢复通行|解除封锁/.test(part))
+      // Keep the original passage even when the diversion follows without punctuation.
+      .map((part) => part.split(diversion, 1)[0])
     const hits = clauses.map((part) => ({ part, ids: mentions(part) }))
     const locations = unique(hits.flatMap((hit) => hit.ids))
     const air = locations.some((id) => id.startsWith('airspace:')) || /空域|空运|全货机|airspace/i.test(text)
@@ -84,15 +90,28 @@ export function createEventMatcher(graph: EventGraph, catalog: Record<string, An
     const primary = matched.map((id) => catalog[id]).find((a) => a?.lon != null && a.lat != null)
     const avoidance = new Set<string>()
     const suggestions = new Set<string>()
+    const manual = new Set<string>()
+    // Only textual evidence can create avoidance options. Graph neighbors inform exposure.
     if (adverse && !demand) {
       for (const { part, ids } of hits) {
         if (uncertain.test(part)) {
           if (/封锁风险|关闭风险|封锁威胁|risk of/i.test(part)) ids.forEach((id) => suggestions.add(id))
           continue
         }
+        const action = suspension.exec(part)
+        if (action && !closed.test(part)) {
+          // “暂停经 X 的 Y 航次” names the passage X and the service Y.
+          const passage = part.slice(action.index + action[0].length).split(/的|航次|航线/)[0]
+          const passages = mentions(passage)
+          if (passages.length) {
+            passages.forEach(id => suggestions.add(id))
+            continue
+          }
+        }
         for (const id of ids) {
           if (closed.test(part)) avoidance.add(id)
           else if (warning.test(part)) suggestions.add(id)
+          else if (disruption.test(part)) manual.add(id)
         }
       }
     }
@@ -103,6 +122,7 @@ export function createEventMatcher(graph: EventGraph, catalog: Record<string, An
       targets: adverse && !demand ? matched : [],
       entityIds: entities,
       avoidance: [...avoidance],
+      manualAvoidance: [...manual].filter((id) => !avoidance.has(id) && !suggestions.has(id)),
       suggestions: [...suggestions].filter((id) => !avoidance.has(id)),
     }
   }

@@ -38,8 +38,8 @@ it.each(events.map((event, index) => ({ event, index })))(
     expect(results[1]).toEqual(results[0])
     expect(results[0].affected).toHaveLength([10, 11, 13, 0, 11][index])
     const days = [6, 14, 3, 0, 0][index]
-    expect(event.avoidance).toEqual([[hormuz], [mandeb, suez], [], [], []][index])
-    expect(event.suggestions).toEqual(index === 2 ? [fir] : [])
+    expect(event.avoidance).toEqual([])
+    expect(event.suggestions).toEqual([[hormuz], [mandeb, suez], [fir], [], []][index])
     expect(results[0].direct).toHaveLength([7, 7, 6, 0, 6][index])
     expect(results[0].warehouses).toHaveLength([1, 2, 1, 0, 2][index])
     expect(results[0].delay).toEqual([days, days])

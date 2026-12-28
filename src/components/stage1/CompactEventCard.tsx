@@ -77,9 +77,7 @@ export function CompactEventCard({
   }
   const avoidanceOptions = event.avoidance.length || event.suggestions?.length ? (
     <>
-      {event.avoidance.map(id => option(id, '自动避让', severity(event.score) === 'critical'
-        ? '事件评为危急，选中时默认避让，可手动取消'
-        : '明确通行限制，选中事件时自动勾选，可手动调整'))}
+      {event.avoidance.map(id => option(id, '自动避让', '明确通行限制，选中事件时自动勾选，可手动调整'))}
       {event.suggestions?.map(id => option(id, '建议避让', '通行风险提示，未确认封锁。勾选后按避让方案试算'))}
     </>
   ) : null
@@ -209,7 +207,7 @@ export function CompactEventCard({
         {event.impact?.capacity_multiplier != null && <span>可用运力 {Math.round(event.impact.capacity_multiplier * 100)}%</span>}
         {event.mapped === false && <span>未匹配地图锚点</span>}
         {avoidanceOptions}
-        {event.manualAvoidance?.map(id => option(id, '手动避让', '事件关联地点，勾选后按避让该地点试算'))}
+        {event.manualAvoidance?.map(id => option(id, '手动避让', '报道提及该地点的运营风险，勾选后按避让该地点试算'))}
       </div>
       <div className="rail-event-foot">
         <button

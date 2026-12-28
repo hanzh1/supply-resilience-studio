@@ -1,4 +1,3 @@
-import { severity } from './scenarioCatalog'
 import { createEventMatcher } from './eventMatcher'
 import type { MirofishEvidenceItem } from '../types/mirofish'
 import { mockRiskFactors } from '../mocks/riskFactors'
@@ -70,13 +69,12 @@ export const buildRecentNewsEvents = (
   records.map((item, index) => {
     const { impact, event_date: date, source_ref: source } = item
     const adverse = impact.direction === 'negative'
-    const { targets, primary, channel, avoidance, suggestions, modes, entityIds } = matchEvent(item)
+    const { targets, primary, channel, avoidance, suggestions, manualAvoidance, modes, entityIds } = matchEvent(item)
     const hazard = adverse ? { high: 90, medium: 65, low: 35 }[impact.severity] : 0
     const scoreBreakdown = computeRiskScore({
       H: factor(hazard, adverse ? '演示分值按负向影响程度取高 90、中 65、低 35。' : '正向或中性信息不计入危害。'),
       ...getFactors(item.evidence_id),
     })
-    const critical = severity(scoreBreakdown.score) === 'critical'
     return {
       id: item.evidence_id,
       evidenceIndex: index + 1,
@@ -86,14 +84,11 @@ export const buildRecentNewsEvents = (
       summary: localized(item.summary),
       date, channel, scoreBreakdown, score: scoreBreakdown.score,
       region: primary?.region ?? undefined,
-      entityIds, suggestions: critical ? [] : suggestions, impact, transportModes: modes,
+      entityIds, suggestions, impact, transportModes: modes,
       anchors: targets,
-      manualAvoidance: adverse
-        ? [...new Set([...(primary ? [primary.id] : []), ...targets])].filter(id =>
-            avoidable.has(id) && !avoidance.includes(id) && !suggestions.includes(id))
-        : [],
+      manualAvoidance: manualAvoidance.filter(id => avoidable.has(id)),
       primaryAnchor: primary?.id,
-      avoidance: critical ? [...avoidance, ...suggestions] : avoidance,
+      avoidance,
       evidence: [{ headline: item.title, source, date, channel }],
       coordinates: primary?.lon != null && primary.lat != null ? [primary.lon, primary.lat] : [45, 22],
       lanes: computeAnchorImpacts(lanes, targets, modes),
