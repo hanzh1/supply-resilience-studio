@@ -8,12 +8,6 @@ const regionMap = new Map<string, Localized>(
   bundle.regions.map(region => [region.id, region.name as Localized])
 )
 
-export function deriveSignals(events: RiskEvent[]) {
-  return events
-    .flatMap(event => event.evidence.map(evidence => ({ ...evidence, eventId: event.id, score: event.score })))
-    .sort((a, b) => b.date.localeCompare(a.date))
-}
-
 export const deriveSelectedImpacts = (events: RiskEvent[], ids: string[]) =>
   deriveRiskSelection(events, ids).impacts
 

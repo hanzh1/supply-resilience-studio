@@ -3,7 +3,7 @@ import { eventWindow, eventsInRange } from '../../services/riskTimeline'
 import { EventText } from './EventText'
 import { activeBranch, formatDelay, simulationTracks } from '../../services/simulationContext'
 import { usePopover } from '../../hooks/usePopover'
-import { CompactEventCard, iconByChannel, type EventPanel } from './CompactEventCard'
+import { CompactEventCard, type EventPanel } from './CompactEventCard'
 import { useRiskSelection } from '../../hooks/useRiskSelection'
 import { Fragment, useMemo, useState, type FormEvent } from 'react'
 import {
@@ -15,13 +15,12 @@ import {
   Hash,
   Layers,
   Plus,
-  Radio,
   Search,
   Settings2,
   X,
 } from 'lucide-react'
-import { anchors, avoidanceIds, channels, endpointDisplayName, isCriticalEvent, laneLabel, severity, stampLabel, uniqueLanes } from '../../services/scenarioCatalog'
-import { deriveSignals, eventDateKey } from '../../services/riskIntelligenceService'
+import { anchors, avoidanceIds, endpointDisplayName, isCriticalEvent, laneLabel, severity, stampLabel, uniqueLanes } from '../../services/scenarioCatalog'
+import { eventDateKey } from '../../services/riskIntelligenceService'
 import { avoidanceCounts, replaceVisibleSelection } from '../../services/riskSelection'
 import { groupRiskEventsForMap } from '../../services/riskMapMarkers'
 import { pair, translator } from '../../i18n'
@@ -87,7 +86,6 @@ export function RiskIntelligenceView({
   const contextLoader = useMemo(() => () => loadRiskLaneRoutes(state.lanes), [state.lanes])
   const context = useMapResource(contextLoader, { keepPreviousData: true })
   const [channel, setChannel] = useState<'all' | Channel>('all')
-  const [signalsOpen, setSignalsOpen] = useState(false)
   const [watchlistOpen, setWatchlistOpen] = useState(false)
   const [period, setPeriod] = useState<RiskFeedWindow | null>(null)
   const [sourceOpen, setSourceOpen] = useState(false)
@@ -158,15 +156,10 @@ export function RiskIntelligenceView({
     }
     return counts
   }, [filtered])
-  const signals = useMemo(() => deriveSignals(events), [events])
   const enabledSources = useMemo(
     () => new Set(sources.filter(source => source.enabled).map(source => source.name)),
     [sources],
   )
-  const visibleSignals = useMemo(() => {
-    const currentIds = new Set(filtered.map(event => event.id))
-    return signals.filter(signal => currentIds.has(signal.eventId) && enabledSources.has(signal.source))
-  }, [filtered, enabledSources, signals])
   const { selectedEvents, laneIds } = useRiskSelection(state)
   const sharedCounts = useMemo(() => avoidanceCounts(selectedEvents), [selectedEvents])
   const branch = state.simulationStatus === 'ready' ? activeBranch(state.simulation, state.branchId) : undefined
@@ -465,9 +458,6 @@ export function RiskIntelligenceView({
         <div className="risk-feed-tools" role="group" aria-label="信号与订阅">
           <button type="button" className={isKeywordNarrowed ? 'active' : ''} onClick={() => setWatchlistOpen(true)}>
             <Hash size={19} />{t('watchlist')}<span>{enabledKeywords.length}/{watchlist.length}</span>
-          </button>
-          <button type="button" onClick={() => setSignalsOpen(true)}>
-            <Radio size={19} />{t('rawSignals')}<span>{visibleSignals.length}</span>
           </button>
           <button type="button" onClick={() => setSourceOpen(true)}>
             <Settings2 size={19} />{t('sources')}<span>{enabledSources.size}</span>
@@ -875,38 +865,6 @@ export function RiskIntelligenceView({
           close={() => setScoreModelOpen(false)}
           t={t}
         />
-      )}
-
-      {signalsOpen && (
-        <Modal title={`${t('signalTab')} (${visibleSignals.length})`} close={() => setSignalsOpen(false)} t={t}>
-          <div className="signal-grid signal-grid-modal">
-            {channels.map(id => {
-              const Icon = iconByChannel[id]
-              const items = visibleSignals.filter(signal => signal.channel === id)
-              return (
-                <article key={id} className="surface signal-column">
-                  <h3><Icon size={16} />{t(id)} <Badge>{items.length}</Badge></h3>
-                  {items.length ? items.map(signal => (
-                    <div key={signal.headline} className="signal-item">
-                      <small>{signal.source} · {stampLabel(signal.date)}</small>
-                      <p>{signal.headline}</p>
-                      <button
-                        type="button"
-                        className="text-button"
-                        onClick={() => {
-                          setExpanded(current => ({ ...current, [signal.eventId]: 'evidence' }))
-                          setSignalsOpen(false)
-                        }}
-                      >
-                        {signal.eventId} <ArrowRight size={12} />
-                      </button>
-                    </div>
-                  )) : <p className="muted">{t('noSignals')}</p>}
-                </article>
-              )
-            })}
-          </div>
-        </Modal>
       )}
 
       {watchlistOpen && (

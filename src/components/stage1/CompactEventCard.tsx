@@ -69,19 +69,18 @@ export function CompactEventCard({
     const count = sharedCounts.get(id) ?? 0
     const shared = count > (checked ? 1 : 0)
     return (
-      <label key={id} title={shared ? `已有 ${count} 个已选事件关联此地点，修改将同步生效。本事件规则：${hint}` : hint}>
+      <label key={id} title={shared ? `共享避让：${count} 个已选事件关联此地点，修改将同步生效。${hint}` : hint}>
         <input type="checkbox" disabled={!checked} checked={avoided.includes(id)} onChange={() => toggleAvoid(id)} />
-        {shared ? '共享避让' : label} {anchors[id].name[language]}
+        {label} {anchors[id].name[language]}
       </label>
     )
   }
-  const avoidanceOptions = event.avoidance.length || event.suggestions?.length || event.manualAvoidance?.length ? (
+  const avoidanceOptions = event.avoidance.length || event.suggestions?.length ? (
     <>
       {event.avoidance.map(id => option(id, '自动避让', severity(event.score) === 'critical'
         ? '事件评为危急，选中时默认避让，可手动取消'
         : '明确通行限制，选中事件时自动勾选，可手动调整'))}
       {event.suggestions?.map(id => option(id, '建议避让', '通行风险提示，未确认封锁。勾选后按避让方案试算'))}
-      {event.manualAvoidance?.map(id => option(id, '手动避让', '事件关联地点，勾选后按避让该地点试算'))}
     </>
   ) : null
 
@@ -210,6 +209,7 @@ export function CompactEventCard({
         {event.impact?.capacity_multiplier != null && <span>可用运力 {Math.round(event.impact.capacity_multiplier * 100)}%</span>}
         {event.mapped === false && <span>未匹配地图锚点</span>}
         {avoidanceOptions}
+        {event.manualAvoidance?.map(id => option(id, '手动避让', '事件关联地点，勾选后按避让该地点试算'))}
       </div>
       <div className="rail-event-foot">
         <button
