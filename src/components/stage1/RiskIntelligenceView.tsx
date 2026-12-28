@@ -85,7 +85,6 @@ export function RiskIntelligenceView({
   const context = useMapResource(contextLoader, { keepPreviousData: true })
   const timelineDates = useMemo(() => deriveTimelineDates(feedWindow), [feedWindow])
   const [channel, setChannel] = useState<'all' | Channel>('all')
-  const settings = usePopover()
   const [signalsOpen, setSignalsOpen] = useState(false)
   const [watchlistOpen, setWatchlistOpen] = useState(false)
   const [period, setPeriod] = useState<typeof periods[number]['id']>('7d')
@@ -99,6 +98,8 @@ export function RiskIntelligenceView({
   const [hoveredLane, setHoveredLane] = useState<string | null>(null)
   const [selectedLaneId, setSelectedLaneId] = useState<string | null>(null)
   const [selectedRoute, setSelectedRoute] = useState<string | null>(null)
+  const [lanesExpanded, setLanesExpanded] = useState(false)
+  const [routeModeFilter, setRouteModeFilter] = useState<'all' | RouteMode>('all')
   const [expanded, setExpanded] = useState<Partial<Record<string, EventPanel>>>({})
   const [scoreModelOpen, setScoreModelOpen] = useState(false)
 
@@ -174,32 +175,52 @@ export function RiskIntelligenceView({
     setActiveKeyword(null)
     setKeywordFilterOnly(false)
   }
-  const activeLanes = useMemo(() => new Set(laneIds), [laneIds])
-  const focusedLanes = useMemo(
-    () => new Set(uniqueLanes(events.find(event => event.id === hovered)?.lanes ?? [])),
-    [events, hovered],
-  )
-
-  const selectedRouteObj = context?.data?.find(route => route.routeId === selectedRoute)
-  const hasFocus = Boolean(focusedLanes.size || hoveredLane || selectedLaneId || selectedRoute)
-  const routes = useMemo<MapRoute[]>(() => context?.data?.map(route => {
+  // A lane can have multiple primary routes in each catalog mode.
+  const laneIdsByMode = useMemo(() => {
+    const groups = new Map<RouteMode | 'all', Set<string>>([['all', new Set()]])
+    for (const route of context?.data ?? []) {
+      if (!route.laneId) continue
+      groups.get('all')!.add(route.laneId)
+      const ids = groups.get(route.mode) ?? new Set<string>()
+      ids.add(route.laneId)
+      groups.set(route.mode, ids)
+    }
+    return groups
+  }, [context?.data])
+  const currentMode = laneIdsByMode.has(routeModeFilter) ? routeModeFilter : 'all'
+  const visibleRoutes = useMemo(() => context?.data?.filter(route =>
+    currentMode === 'all' || route.mode === currentMode,
+  ) ?? [], [context?.data, currentMode])
+  const affected = useMemo(() => selectedEvents.flatMap(event => event.lanes), [selectedEvents])
+  const activeLanes = useMemo(() => new Set(affected
+    .filter(item => currentMode === 'all' || item.mode === currentMode)
+    .map(item => item.id)), [affected, currentMode])
+  const focused = useMemo(() => (events.find(event => event.id === hovered)?.lanes ?? [])
+    .filter(item => currentMode === 'all' || item.mode === currentMode), [events, hovered, currentMode])
+  const selectedRouteObj = visibleRoutes.find(route => route.routeId === selectedRoute)
+  const focusedLaneId = selectedRouteObj?.laneId ?? selectedLaneId
+  const hasFocus = Boolean(focused.length || hoveredLane || selectedLaneId || selectedRoute)
+  const routes = useMemo<MapRoute[]>(() => visibleRoutes.map(route => {
     const id = route.laneId!
+    const matches = (item: { id: string; mode: string }) => item.id === id && item.mode === route.mode
+    const impacted = affected.some(matches)
+    const eventFocus = focused.some(matches)
     const isFocused = selectedRoute
-      ? (route.routeId === selectedRoute || focusedLanes.has(id) || hoveredLane === id)
-      : (focusedLanes.has(id) || hoveredLane === id || selectedLaneId === id)
+      ? (route.routeId === selectedRoute || eventFocus || hoveredLane === id)
+      : (eventFocus || hoveredLane === id || selectedLaneId === id)
     return {
       ...route,
       touchesAvoidance: false,
       soft: true,
-      muted: hasFocus ? !isFocused : activeLanes.size > 0 && !activeLanes.has(id),
+      muted: hasFocus ? !isFocused : activeLanes.size > 0 && !impacted,
       label: laneLabel(id, language, state.lanes),
       emphasis: isFocused
         ? 'focus'
-        : activeLanes.has(id)
+        : impacted
           ? 'highlight'
           : 'context',
     }
-  }) ?? [], [context?.data, selectedRoute, focusedLanes, hoveredLane, selectedLaneId, hasFocus, activeLanes, language, state.lanes])
+  }), [visibleRoutes, selectedRoute, focused, affected, hoveredLane, selectedLaneId, hasFocus, activeLanes, language, state.lanes])
 
   const laneChips = useMemo(() => {
     const seen = new Set<string>()
@@ -399,21 +420,6 @@ export function RiskIntelligenceView({
         <div className="risk-heading-title">
           <h1>{zh ? '中东非供应链风险' : 'MEA supply chain risk'}</h1>
         </div>
-        <div className="stage-one-utilities">
-          <div className="risk-settings" ref={settings.container}>
-            <button type="button" className={`button ${isKeywordNarrowed ? 'active-filter' : ''}`}
-              aria-expanded={settings.open} onClick={() => settings.setOpen(!settings.open)}>
-              <Settings2 size={14} />{zh ? '信号与订阅' : 'Signals & subscriptions'}<ChevronDown size={14} />
-            </button>
-            {settings.open && (
-              <div className="surface risk-settings-menu" onClick={() => settings.setOpen(false)}>
-                <button onClick={() => setSignalsOpen(true)}><Radio size={15} />{t('rawSignals')}<span>{visibleSignals.length}</span></button>
-                <button onClick={() => setWatchlistOpen(true)}><Hash size={15} />{t('watchlist')}<span>{enabledKeywords.length}/{watchlist.length}</span></button>
-                <button onClick={() => setSourceOpen(true)}><Settings2 size={15} />{t('sources')}<span>{enabledSources.size}</span></button>
-              </div>
-            )}
-          </div>
-        </div>
       </div>
       <div className="risk-summary surface">
         <div className="risk-figures" aria-live="polite">
@@ -438,6 +444,17 @@ export function RiskIntelligenceView({
               <ListFilter size={15} />
               <h2>{t('eventTab')}</h2>
               <Badge tone="plain">{zh ? `显示 ${filtered.length} 条` : `${filtered.length} shown`}</Badge>
+            </div>
+            <div className="rail-tools" aria-label={zh ? '信号与订阅' : 'Signals and subscriptions'}>
+              <button type="button" className={isKeywordNarrowed ? 'active' : ''} onClick={() => setWatchlistOpen(true)}>
+                <Hash size={13} />{t('watchlist')}<span>{enabledKeywords.length}/{watchlist.length}</span>
+              </button>
+              <button type="button" onClick={() => setSignalsOpen(true)}>
+                <Radio size={13} />{t('rawSignals')}<span>{visibleSignals.length}</span>
+              </button>
+              <button type="button" onClick={() => setSourceOpen(true)}>
+                <Settings2 size={13} />{t('sources')}<span>{enabledSources.size}</span>
+              </button>
             </div>
             <button type="button" className="rail-score-guide" aria-haspopup="dialog" onClick={() => setScoreModelOpen(true)}>
               <span className="rail-score-heading">
@@ -602,14 +619,48 @@ export function RiskIntelligenceView({
 
             {routes.length > 0 && (
               <div className="risk-route-strip">
-                <span className="risk-route-label">{zh ? '现有路线' : 'Existing lanes'}</span>
-                <div className="chip-row">
+                <div className="risk-route-toolbar">
+                  <span className="risk-route-label">{zh ? '现有路线' : 'Existing lanes'}</span>
+                  <Tabs className="compact risk-route-modes" value={currentMode}
+                    onChange={mode => {
+                      if (mode === currentMode) return
+                      setRouteModeFilter(mode)
+                      setSelectedRoute(null)
+                      setHoveredLane(null)
+                      setSelectedLaneId(id => id && laneIdsByMode.get(mode)?.has(id) ? id : null)
+                    }}
+                    items={Array.from(laneIdsByMode, ([id, ids]) => ({
+                      id,
+                      label: `${id === 'all' ? (zh ? '全部' : 'All') : modeTitle(id, language)} ${ids.size}`,
+                    }))} />
+                  {!lanesExpanded && focusedLaneId && (
+                    <button type="button" className="chip risk-route-focus"
+                      title={zh ? '取消聚焦' : 'Clear focus'}
+                      onClick={() => {
+                        setSelectedLaneId(null)
+                        setSelectedRoute(null)
+                      }}>
+                      {laneLabel(focusedLaneId, language, state.lanes)}
+                      <X size={13} aria-hidden="true" />
+                    </button>
+                  )}
+                  <button type="button" className="text-button risk-route-toggle"
+                    aria-expanded={lanesExpanded}
+                    onClick={() => {
+                      setHoveredLane(null)
+                      setLanesExpanded(open => !open)
+                    }}>
+                    {lanesExpanded ? (zh ? '收起线路' : 'Hide lanes') : (zh ? '展开线路' : 'Show lanes')}
+                    {lanesExpanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+                  </button>
+                </div>
+                {lanesExpanded && <div className="chip-row">
                   {laneChips.map(route => (
                     <button
                       key={route.laneId}
                       type="button"
                       className={`chip ${activeLanes.has(route.laneId!) ? 'impacted' : ''}`}
-                      aria-pressed={selectedLaneId === route.laneId || selectedRouteObj?.laneId === route.laneId}
+                      aria-pressed={focusedLaneId === route.laneId}
                       onMouseEnter={() => setHoveredLane(route.laneId!)}
                       onMouseLeave={() => setHoveredLane(null)}
                       onClick={() => {
@@ -623,7 +674,7 @@ export function RiskIntelligenceView({
                       )}
                     </button>
                   ))}
-                </div>
+                </div>}
               </div>
             )}
 
@@ -634,7 +685,7 @@ export function RiskIntelligenceView({
               height="clamp(380px, 46vh, 500px)"
               responsiveFit
               fitPoints={selectedGeometry?.length ? selectedGeometry : riskMapExtent}
-              fitKey={selectedRoute ?? selectedLaneId ?? 'risk-context'}
+              fitKey={`${currentMode}:${selectedRoute ?? selectedLaneId ?? 'risk-context'}`}
               hoveredId={hovered}
               selectedRoute={selectedRoute ?? undefined}
               popupRoute={selectedRoute ?? undefined}

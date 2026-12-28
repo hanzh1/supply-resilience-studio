@@ -1,6 +1,6 @@
 # 内网迁移清单
 
-适用于从 `facf8d7` 或更早版本升级；若不确定旧版本边界，按旧目录结构迁移即可。新版只读固定文件名，四组数据分别选 `local` 或 `mock`。即使已经有 `data/local/`，也要设置来源。
+适用于从 `facf8d7` 或更早版本升级；若不确定旧版本边界，按旧目录结构迁移即可。四组数据分别选 `local` 或 `mock`。即使已经有 `data/local/`，也要设置来源。
 
 ## 1. 更新代码前先保存内网数据
 
@@ -12,7 +12,7 @@
 
 只迁移要使用内网数据的组。下表目标路径均相对于 **`data/local/`**。已经同名同位置的文件保留。复制前核对目标内容，避免覆盖较新的数据。
 
-| 原文件或识别方式 | 新路径 | 何时需要 |
+| 原文件或识别方式 | 目标路径（MiroFish 为标准名称示例） | 何时需要 |
 | --- | --- | --- |
 | 事件证据 A，顶层有 `items` | `mirofish/evidence.json` | MiroFish 选 local |
 | 图谱 B，有 `graph.nodes`、`graph.edges` 和 `ontology` | `mirofish/graph.json` | 同上 |
@@ -26,7 +26,11 @@
 | `data/config/newsSources.json` 或原本地来源列表 | `risk/newsSources.json` | 同上 |
 | `data/demo/scenario.json` 或原本地情景 | `scenario.json` | 情景选 local |
 
-MiroFish 原文件可能在 `data/demo/mirofish/local/`、`data/local/mirofish/` 或旧环境变量指定的位置。选择同一批三份 JSON。多个版本不会按修改时间自动选择。报告和映射随该组一起切换。只提供报告也需要同目录的三份 JSON。若要沿用样例中的某一份配套文件，确认内容适用后手动复制到对应位置。
+**MiroFish 三份 JSON 无需改名。** 将旧版 `data/demo/mirofish/local/` 或外部目录中的导出文件直接复制到 `data/local/mirofish/`。已在该目录的文件可保留。设置 `MIROFISH_DATA_SOURCE=local` 后，只扫描该目录第一层，按上表结构识别 JSON。标准文件名仍可用。
+
+- 多个版本按文件修改时间从新到旧尝试，同时间按文件名升序。先选人设快照，再选图谱，最后选证据，采用第一组通过校验的组合。图谱提供 `graph_fingerprint` 时须与快照一致。人设引用的节点和证据必须存在。
+- 如果不同批次复用了相同 ID 且没有可比的指纹，校验无法区分批次。建议只放同一批文件，或用 `npm run doctor` 核对实际选中的路径。JSON 语法错误、缺少必需类型或没有兼容组合时会报错，不会切换到 mock。
+- 可选映射从 `overlay.json` 和 `studio-overlay.json` 中选最新的，报告从 `*report*.md` 中选最新的（忽略大小写）。两者独立选择，请确认与本批数据配套。其他名称的映射或报告请改成标准名称。
 
 ## 3. 调整根目录的 .env.local
 

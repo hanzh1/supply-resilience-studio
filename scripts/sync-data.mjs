@@ -4,7 +4,7 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildLaneGeometries } from './build-lane-geometries.mjs';
 import { loadStudioConfig } from '../server/config.mjs';
-import { readBusinessFile, readMirofishInputs } from './read-data.mjs';
+import { readBusinessFile, resolveMirofishInputs } from './read-data.mjs';
 import { mirofishFiles, projectEventGraph } from '../src/contracts/mirofishDataset.mjs';
 
 const studio = fileURLToPath(new URL('..', import.meta.url));
@@ -28,7 +28,7 @@ const laneRevision = createHash('sha256')
   .digest('hex').slice(0, 16);
 const localized = (name, id) => ({ zh: name?.zh || name?.en || id, en: name?.en || name?.zh || id });
 
-const mirofish = readMirofishInputs(mirofishDir);
+const { input: mirofish } = resolveMirofishInputs(mirofishDir, selected.mirofish);
 const eventGraph = projectEventGraph(mirofish.graph.graph);
 const scenarioBundle = JSON.stringify({ scenario: { avoidanceIds: scenario.avoidanceIds, topLanes: scenario.topLanes, strategies: scenario.strategies }, evidence: mirofish.evidence, eventGraph, watchlist, sources });
 console.log('Studio data sources:', selected);

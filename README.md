@@ -62,7 +62,7 @@ Open `http://127.0.0.1:5178` (listens on `0.0.0.0:5178` by default for LAN demo 
 
 **内网升级前先看[文件和 .env.local 迁移清单](data/MIGRATION.md)**，尤其是旧目录中的航线和 MiroFish 三文件。
 
-`data/official/` 放公共基准，`data/mock/` 放仓库样例，`data/local/` 放内网数据。后两者使用相同的文件名。外网零配置启动，内网在 [环境配置](.env.example) 中为所需组明确选择 `local`。
+`data/official/` 放公共基准，`data/mock/` 放仓库样例，`data/local/` 放内网数据。本地 MiroFish 三份 JSON 可保留导出文件名。外网零配置启动，内网在 [环境配置](.env.example) 中为所需组明确选择 `local`。
 
 | 数据组 | 来源变量 |
 | --- | --- |

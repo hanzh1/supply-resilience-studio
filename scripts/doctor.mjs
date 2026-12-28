@@ -2,8 +2,7 @@ import { readFileSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { loadStudioConfig } from '../server/config.mjs'
-import { readBusinessFile, readMirofishInputs } from './read-data.mjs'
-import { mirofishFiles } from '../src/contracts/mirofishDataset.mjs'
+import { readBusinessFile, resolveMirofishInputs } from './read-data.mjs'
 
 const root = fileURLToPath(new URL('..', import.meta.url))
 const modeArg = process.argv.indexOf('--mode')
@@ -32,8 +31,8 @@ for (const [key, path] of Object.entries(files)) {
 }
 await check('Router graph', () => read(join(compiled, 'graph.json')).graphVersion)
 await check('MiroFish dataset', () => {
-  const input = readMirofishInputs(mirofishDir)
-  for (const [role, filename] of Object.entries(mirofishFiles)) {
+  const { input, files: selectedFiles } = resolveMirofishInputs(mirofishDir, sources.mirofish)
+  for (const [role, filename] of Object.entries(selectedFiles)) {
     show('  ' + role, input[role] === null ? '—' : relative(root, join(mirofishDir, filename)))
   }
   return `${sources.mirofish} · ${input.graph.graph.nodes.length} nodes · ${input.snapshot.profiles.length} profiles · references OK`
