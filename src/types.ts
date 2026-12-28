@@ -149,6 +149,13 @@ export interface AgentDecision {
   constraint: Localized
 }
 export interface WarehouseImpact {
+  inventoryEstimate?: {
+    coverageDays: number
+    safetyDays: number
+    weeklyDemand?: number
+    unit: string
+    delay?: [number, number]
+  }
   entityId: string
   inventoryAnchor?: string
   warehouse: Localized
@@ -231,7 +238,7 @@ export interface ImpactReportDocument {
   content: string
 }
 export interface SimulationResult { sessionId: string; rounds: SimulationRound[]; oasis?: OasisSimulationTrace }
-export interface WarehouseBaseline { id: string; anchor: string; dos: number; safetyStock: number; dailyOutbound: number; exposure: number }
+export interface WarehouseBaseline { id: string; anchor: string; dos: number; safetyStock: number; dailyOutbound: number; exposure?: number }
 export interface NodeStrategy { id: string; anchor: string; title: Localized; description: Localized; coverage: Record<string, number>; resilience: number; delay: number; quarterlyCost: number; investment: number }
 export type CopilotAction =
   | { type: 'events'; ids: string[] }

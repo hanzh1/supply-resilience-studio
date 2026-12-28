@@ -16,7 +16,7 @@ export function evaluateResilience(
   const after = Object.fromEntries(
     warehouses.map((w) => [
       w.id,
-      roundTo(before[w.id] + active.reduce((total, strategy) => total + (strategy.coverage[w.id] ?? 0), 0)),
+      roundTo(before[w.id] + active.reduce((total, strategy) => total + (strategy.coverage[w.anchor] ?? 0), 0)),
     ]),
   )
   const risk = (values: Record<string, number>) =>

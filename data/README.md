@@ -16,7 +16,7 @@
 | --- | --- | --- |
 | `CATALOG_SOURCE` | `catalog/sites.json`、`catalog/lanes.json`、`catalog/custom-anchors.json` | 三份数组。无自定义锚点时第三份填 `[]` |
 | `RISK_SOURCE` | `risk/recent-news.json`、`risk/newsSources.json` | 新闻回放快照与来源列表都要提供 |
-| `SCENARIO_SOURCE` | `scenario.json` | 区域锚点、优先航线、库存基线与策略 |
+| `SCENARIO_SOURCE` | `scenario.json` | 区域锚点、优先航线与策略 |
 | `MIROFISH_DATA_SOURCE` | `mirofish/evidence.json`、`mirofish/graph.json`、`mirofish/snapshot.json` | 必须提供同一组证据、图谱、人设快照 |
 | 同上 | `mirofish/overlay.json`、`mirofish/report.md` | 可选。分别提供节点映射和影响评估报告 |
 
@@ -38,3 +38,11 @@
 ## 公开基准
 
 `data/official/` 的 `anchors.json`、`regions.json`、`countries.geojson` 迁自 `supply-network-reference v1.5.2`，已停止上游同步。企业站点的初始映射来自同一版本，后续由 Studio 维护。分发时保留 [LICENSE](official/LICENSE) 和 [NOTICE](official/NOTICE)，并核对原始快照研究用途和第三方条款。
+
+## 仓库与库存
+
+仓库实体及库存只取所选 MiroFish 图谱。旧版 `scenario.json` 的 `warehouses` 已忽略，可省略。情景策略的覆盖天数、成本、投资等仍是试算参数，不能新增仓库。图谱仓库 ID 用于匹配推演结果，地图位置和策略覆盖仍通过锚点匹配。
+
+按仓库汇总其指向商品的 `STOCKS` 关系。仅计入在手量 `on_hand` 和安全库存 `safety_stock` 非负、周需求 `weekly_demand` 大于零的有效数值记录。同仓各商品须使用统一数量单位。日均出库量按合计周需求除以 7 估算。库存覆盖天数和安全线天数分别用合计在手量和合计安全库存除以日均出库量，保留一位小数。统计范围仅限有效记录，不能代表未提供的商品或单个商品的缺货情况。
+
+无有效库存记录时不计算该仓的库存风险，节点沙盒还要求可定位的锚点。未配置独立网关时，风险等级由本地推演规则给出，预警按安全线加 2 天、红线按安全线试算。报告存档、角色发言和情景参数不作为库存输入。

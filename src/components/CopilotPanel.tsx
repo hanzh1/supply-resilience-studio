@@ -132,13 +132,20 @@ export async function buildCopilotReply(
       option: decisionSignature(best),
     })
   const atRisk = branch?.warehouses.filter((w) => w.level !== 'healthy') ?? []
-  const { dos, delay } = nodeScenarioBaseline(branch)
+  const { warehouses, dos, delay } = nodeScenarioBaseline(state.ontology, branch)
+  if ((topic === 'nodes' && !warehouses.length) || (topic === 'inventory' && !branch?.warehouses.length)) {
+    return {
+      id: createId(), role: 'assistant' as const,
+      text: '当前没有可用的 MiroFish 仓库评估数据，无法判断库存风险或试算节点策略。',
+      trace: 'MiroFish', actions: [], entities: [],
+    }
+  }
   const context = pair(
     `当前已选 ${selected.length} 个事件，涉及 ${impacted.length} 条线路。`,
     `You have ${selected.length} selected events covering ${impacted.length} lanes.`,
   )
-  const evaluated = computeResilience([...new Set([...state.strategies, mentionedStrategy.id])], dos, delay)
-  const result = computeResilience(state.strategies, dos, delay)
+  const evaluated = computeResilience(warehouses, [...new Set([...state.strategies, mentionedStrategy.id])], dos, delay)
+  const result = computeResilience(warehouses, state.strategies, dos, delay)
   const branchSummary = branch
     ? pair(
         `${simulationTracks[branch.track].zh}的可能性为${likelihoodLabels[branch.likelihood].zh}，时效影响 ${formatDelay(branch.delayDays, 'zh')}，成本压力${pressureLabels[branch.costPressure].zh}。${branch.summary.zh} ${branch.assessment?.zh ?? ''}`,

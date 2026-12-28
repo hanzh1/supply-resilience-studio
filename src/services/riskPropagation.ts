@@ -44,6 +44,7 @@ export interface PropagationOutcomeItem {
   id: string
   node: OntologyNode
   level: InventoryLevel | 'exposed'
+  inventoryEstimate?: WarehouseImpact['inventoryEstimate']
   reason?: Localized
   direct: boolean
 }
@@ -281,6 +282,7 @@ export function buildRiskPropagation(
         id: node.id,
         node,
         level: staleHealthy ? 'exposed' : (impact?.level ?? 'exposed'),
+        inventoryEstimate: staleHealthy ? undefined : impact?.inventoryEstimate,
         reason: staleHealthy ? undefined : impact?.reason,
         direct: exposure.direct.has(node.id),
       }

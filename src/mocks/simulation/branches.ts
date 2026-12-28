@@ -1,5 +1,6 @@
 import { pair as p } from '../../i18n'
-import { fir, hormuz, mandeb, suez, warehouses } from '../../services/scenarioCatalog'
+import { fir, hormuz, mandeb, suez } from '../../services/scenarioCatalog'
+import { warehouseStocks } from '../../services/warehouseCatalog'
 import { formatDelay, networkExposure, nodeLanes } from '../../services/simulationContext'
 import type {
   AgentPersona,
@@ -136,9 +137,10 @@ function warehouseImpacts(
   secured: boolean,
   delayDays: [number, number],
 ) {
-  const unit = graph.meta?.units?.quantity || '箱'
+  const stocks = warehouseStocks(graph)
+  const unit = graph.meta?.units?.quantity || ''
   return graph.nodes
-    .filter((node) => node.type === 'warehouse' && node.inventoryAnchor)
+    .filter((node) => stocks.has(node.id))
     .map((node): WarehouseImpact => {
       const affected = facts.warehouseAffected(node.id)
       const level = !affected
@@ -148,28 +150,13 @@ function warehouseImpacts(
           : round === 3 && (track === 'compound' || (!secured && (facts.gulf || facts.redSea)))
             ? 'redline'
             : 'warning'
-      const baseline = warehouses.find((w) => w.anchor === node.inventoryAnchor)
-      const weeklyDemand =
-        typeof node.props?.weekly_demand === 'number' && node.props.weekly_demand > 0
-          ? node.props.weekly_demand
-          : undefined
-      const estDos = baseline
-        ? level === 'redline'
-          ? baseline.safetyStock
-          : level === 'warning'
-            ? baseline.safetyStock + 2
-            : baseline.dos
-        : undefined
+      const baseline = stocks.get(node.id)!
+      const { weeklyDemand } = baseline
+      const estDos = level === 'redline' ? baseline.safetyStock
+        : level === 'warning' ? baseline.safetyStock + 2 : baseline.dos
 
-      let metricsZh = ''
-      let metricsEn = ''
-      if (baseline && estDos !== undefined) {
-        metricsZh = `预计水位 ${estDos} 天（安全红线 ${baseline.safetyStock} 天${weeklyDemand ? `，周需求 ${weeklyDemand} ${unit}` : ''}）`
-        metricsEn = `Est. ${estDos}d DOS (safety floor ${baseline.safetyStock}d${weeklyDemand ? `, ${weeklyDemand}/wk demand` : ''})`
-      } else if (weeklyDemand) {
-        metricsZh = `周需求 ${weeklyDemand} ${unit}`
-        metricsEn = `Weekly demand ${weeklyDemand}`
-      }
+      let metricsZh = `按已记录商品试算，预计水位 ${estDos} 天（安全红线 ${baseline.safetyStock} 天，周需求 ${weeklyDemand} ${unit}）`
+      let metricsEn = `Est. ${estDos}d DOS (safety floor ${baseline.safetyStock}d, ${weeklyDemand}/wk demand)`
       if (affected && delayDays[1] > 0) {
         metricsZh = `${metricsZh ? `${metricsZh}，` : ''}补货预计延误 ${formatDelay(delayDays, 'zh')}`
         metricsEn = `${metricsEn ? `${metricsEn}, ` : ''}replenishment delay ${formatDelay(delayDays, 'en')}`
@@ -203,6 +190,13 @@ function warehouseImpacts(
         entityId: node.id,
         inventoryAnchor: node.inventoryAnchor,
         warehouse: node.name,
+        inventoryEstimate: {
+          coverageDays: estDos,
+          safetyDays: baseline.safetyStock,
+          weeklyDemand,
+          unit,
+          delay: affected && delayDays[1] > 0 ? delayDays : undefined,
+        },
         level,
         reason,
       }

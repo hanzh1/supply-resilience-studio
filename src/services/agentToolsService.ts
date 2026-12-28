@@ -6,7 +6,7 @@ import { multimodalDataService } from './multimodalDataService'
 import { nodeScenarioBaseline } from './nodeScenarioBaseline'
 import { routeTitle } from './routeDecisions'
 import { anchors, computeResilience, endpointAnchor, laneLabel, lanes as defaultLanes, strategies } from './scenarioCatalog'
-import type { AgentToolCall, ReferenceLane, SimulationBranch } from '../types'
+import type { AgentToolCall, OntologyGraph, ReferenceLane, SimulationBranch } from '../types'
 
 const toolNames = {
   routeCompare: pair('多式联运路径对比算法', 'Multimodal Route Compare'),
@@ -14,20 +14,20 @@ const toolNames = {
 }
 
 export function runNodeResilienceTool(
+  graph: OntologyGraph,
   strategyIds: string[],
   branch?: SimulationBranch,
   idPrefix = 'tool-node',
-): AgentToolCall {
+): AgentToolCall | undefined {
   const validIds = strategyIds.filter((id) => strategies.some((strategy) => strategy.id === id))
   const chosenIds = validIds.length ? validIds : ['fujairah', 'salalah']
   const chosen = strategies.filter((strategy) => chosenIds.includes(strategy.id))
-  const baseline = nodeScenarioBaseline(branch)
-  const res = computeResilience(chosenIds, baseline.dos, baseline.delay)
+  const baseline = nodeScenarioBaseline(graph, branch)
+  if (!baseline.warehouses.length) return undefined
+  const res = computeResilience(baseline.warehouses, chosenIds, baseline.dos, baseline.delay)
 
-  const dubaiBefore = res.before['city:AEDXB']
-  const dubaiAfter = res.after['city:AEDXB']
-  const riyadhBefore = res.before['city:SARUH']
-  const riyadhAfter = res.after['city:SARUH']
+  const changes = (lang: 'zh' | 'en') => baseline.warehouses.map(w =>
+    `${w.name[lang]} ${res.before[w.id]}→${res.after[w.id]} DOS`).join(' / ')
 
   return {
     id: `${idPrefix}-${createId()}`,
@@ -64,8 +64,8 @@ export function runNodeResilienceTool(
       },
     ],
     conclusion: pair(
-      `启用后迪拜库存 ${dubaiBefore}→${dubaiAfter} DOS，利雅得 ${riyadhBefore}→${riyadhAfter} DOS，缺货风险变化 ${res.stockout}%。`,
-      `Dubai DOS moves ${dubaiBefore}→${dubaiAfter}, Riyadh ${riyadhBefore}→${riyadhAfter}; stockout risk change ${res.stockout}%.`,
+      `${changes('zh')}，缺货风险变化 ${res.stockout}%。`,
+      `${changes('en')}; stockout risk change ${res.stockout}%.`,
     ),
     status: 'computed',
   }

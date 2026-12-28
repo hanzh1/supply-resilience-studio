@@ -486,9 +486,9 @@ describe('mirofishAdapter', () => {
 
     const affected = warehouses.find(w => w.level !== 'healthy')
     if (affected) {
-      expect(affected.reason.zh).toMatch(/预计水位 \d+ 天（安全红线 \d+ 天/)
+      expect(affected.reason.zh).toMatch(/预计水位 \d+(?:\.\d+)? 天（安全红线 \d+(?:\.\d+)? 天/)
       expect(affected.reason.zh).toMatch(/补货预计延误/)
-      expect(affected.reason.en).toMatch(/Est\. \d+d DOS \(safety floor \d+d/)
+      expect(affected.reason.en).toMatch(/Est\. \d+(?:\.\d+)?d DOS \(safety floor \d+(?:\.\d+)?d/)
       expect(affected.reason.en).toMatch(/replenishment delay/)
     }
 

@@ -4,6 +4,7 @@ import { hormuz, mandeb } from '../../services/scenarioCatalog'
 import { runLiveRouteCompareTool, runNodeResilienceTool } from '../../services/agentToolsService'
 import { wait } from '../../services/wait'
 import type {
+  OntologyGraph,
   AgentPersona,
   ReferenceLane,
   SimulationResult,
@@ -62,6 +63,7 @@ export class MockSimulationEngine implements SimulationEngine {
     agentId: string,
     question: string,
     signal?: AbortSignal,
+    graph?: OntologyGraph,
   ): Promise<AgentInterview> {
     await wait(120, signal)
     const persona = personas.find((item) => item.id === agentId || item.entityId === agentId)
@@ -86,7 +88,8 @@ export class MockSimulationEngine implements SimulationEngine {
       }
     }
     if (/预案|方案|仓|库存|节点|塞拉莱|富查伊拉|roi|sla|hub|warehouse|plan|action|strategy/.test(q)) {
-      const toolCall = runNodeResilienceTool(['fujairah', 'salalah'])
+      const toolCall = graph && runNodeResilienceTool(graph, ['fujairah', 'salalah'])
+      if (!toolCall) return { answer: p('MiroFish 缺少仓库试算数据。', 'Warehouse inputs unavailable.') }
       return {
         answer: p(
           `[${persona.role.zh}] 已调用仓网韧性试算算法评估「富查伊拉 + 塞拉莱」预案：${toolCall.conclusion.zh}${evZh}`,

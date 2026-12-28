@@ -14,48 +14,6 @@
     "CNSNZ-OMMCT",
     "CNSNZ-BHAMH"
   ],
-  "warehouses": [
-    {
-      "id": "city:AEDXB",
-      "anchor": "city:AEDXB",
-      "dos": 12,
-      "safetyStock": 9,
-      "dailyOutbound": 1240,
-      "exposure": 91
-    },
-    {
-      "id": "city:SARUH",
-      "anchor": "city:SARUH",
-      "dos": 15,
-      "safetyStock": 10,
-      "dailyOutbound": 880,
-      "exposure": 84
-    },
-    {
-      "id": "city:EGCAI",
-      "anchor": "city:EGCAI",
-      "dos": 16,
-      "safetyStock": 10,
-      "dailyOutbound": 740,
-      "exposure": 79
-    },
-    {
-      "id": "city:ZAJNB",
-      "anchor": "city:ZAJNB",
-      "dos": 18,
-      "safetyStock": 11,
-      "dailyOutbound": 680,
-      "exposure": 76
-    },
-    {
-      "id": "city:ETADD",
-      "anchor": "city:ETADD",
-      "dos": 14,
-      "safetyStock": 9,
-      "dailyOutbound": 520,
-      "exposure": 72
-    }
-  ],
   "strategies": [
     {
       "id": "salalah",

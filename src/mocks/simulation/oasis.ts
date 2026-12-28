@@ -151,8 +151,8 @@ export function buildOasisTrace(
               )
             : persona.entityId === 'WH_UAE_DXB'
               ? p(
-                  `迪拜 JAFZA 保税仓周需求 185 箱，已收紧常规出库配额以守住安全库存红线，申请评估海湾应急直供预案。`,
-                  `Dubai JAFZA warehouse (185 boxes/wk demand) tightening routine dispatch to protect safety floors; requesting Gulf direct-supply evaluation.`,
+                  `迪拜 JAFZA 保税仓已收紧常规出库配额以守住安全库存红线，申请评估海湾应急直供预案。`,
+                  `Dubai JAFZA warehouse tightening routine dispatch to protect safety floors; requesting Gulf direct-supply evaluation.`,
                 )
               : persona.entityId === 'FAC_SZ'
                 ? p(
@@ -202,7 +202,7 @@ export function buildOasisTrace(
             ...(secondaryLane
               ? [buildRouteCompareFallbackTool(secondaryLane, avoidAnchors, r2Branch, 'r2-route', lanes)]
               : []),
-            runNodeResilienceTool(['fujairah', 'salalah'], r2Branch, 'r2-node'),
+            ...[runNodeResilienceTool(graph, ['fujairah', 'salalah'], r2Branch, 'r2-node')].filter(item => item !== undefined),
           ]
         : undefined,
     )
@@ -239,7 +239,7 @@ export function buildOasisTrace(
               )
       const toolCalls =
         request.events.length && (persona.entityId === 'WH_GCC_OMN' || persona.entityId === 'WH_UAE_DXB')
-          ? [runNodeResilienceTool(['salalah'], r2Branch, 'r2-wh-node')]
+          ? [runNodeResilienceTool(graph, ['salalah'], r2Branch, 'r2-wh-node')].filter(item => item !== undefined)
           : undefined
       r2Posts.push(
         pushPost(

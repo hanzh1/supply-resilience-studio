@@ -29,7 +29,7 @@ const laneRevision = createHash('sha256')
 const localized = (name, id) => ({ zh: name?.zh || name?.en || id, en: name?.en || name?.zh || id });
 
 const mirofish = readMirofishInputs(mirofishDir);
-const scenarioBundle = JSON.stringify({ scenario, news, sources });
+const scenarioBundle = JSON.stringify({ scenario: { avoidanceIds: scenario.avoidanceIds, topLanes: scenario.topLanes, strategies: scenario.strategies }, news, sources });
 console.log('Studio data sources:', selected);
 
 const hash = createHash('sha256');

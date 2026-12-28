@@ -9,7 +9,7 @@ import {
   Route,
   Shield,
 } from 'lucide-react'
-import { anchors, computeResilience, strategies, warehouses } from '../../services/scenarioCatalog'
+import { anchors, computeResilience, strategies } from '../../services/scenarioCatalog'
 import { multimodalDataService } from '../../services/multimodalDataService'
 import { useMapResource, useRouteParamOverrides } from '../../hooks/useMapResource'
 import { activeBranch } from '../../services/simulationContext'
@@ -84,8 +84,9 @@ export function DecisionLabView({
   const t = translator(lang)
   const view = state.decisionView
   const branch = activeBranch(state.simulation, state.branchId)
-  const planningBaseline = nodeScenarioBaseline(branch)
-  const result = computeResilience(state.strategies, planningBaseline.dos, planningBaseline.delay)
+  const planningBaseline = useMemo(() => nodeScenarioBaseline(state.ontology, branch), [state.ontology, branch])
+  const { warehouses } = planningBaseline
+  const result = computeResilience(warehouses, state.strategies, planningBaseline.dos, planningBaseline.delay)
   const dosScale = Math.max(36, ...Object.values(result.before), ...Object.values(result.after), ...warehouses.map(w => w.safetyStock))
   const planningBasis = branch
     ? pair(
@@ -145,8 +146,8 @@ export function DecisionLabView({
       planningBaseline,
       avoidedAnchors: state.avoidedAnchors,
       routes: allAdopted,
-      strategies: strategies.filter((strategy) => state.strategies.includes(strategy.id)),
-      resilience: result,
+      strategies: warehouses.length ? strategies.filter((strategy) => state.strategies.includes(strategy.id)) : [],
+      resilience: warehouses.length ? result : null,
     }
     const url = URL.createObjectURL(
       new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' }),
@@ -162,7 +163,7 @@ export function DecisionLabView({
       strategies
         .filter((strategy) => state.strategies.includes(strategy.id))
         .flatMap((strategy) =>
-          Object.keys(strategy.coverage).map((anchor): GraphLink => ({
+          Object.keys(strategy.coverage).filter(id => warehouses.some(w => w.anchor === id)).map((anchor): GraphLink => ({
             mode: 'local',
             from: strategy.anchor,
             to: anchor,
@@ -170,14 +171,14 @@ export function DecisionLabView({
             corridor: strategy.title[lang],
           })),
         ),
-    [state.strategies, lang],
+    [state.strategies, lang, warehouses],
   )
   const nodeMarkers: MapOverlay[] = [
     ...warehouses.map((w): MapOverlay => ({
       id: w.id,
       point: point(w.anchor),
       offset: w.anchor === 'city:AEDXB' ? [-16, -12] : undefined,
-      label: anchors[w.anchor].name[lang],
+      label: w.name[lang],
       node: anchorGraphNode(anchors[w.anchor]),
       kind: 'warehouse',
       tone:
@@ -195,7 +196,7 @@ export function DecisionLabView({
             </strong>
           </p>
           <p>
-            {t('safety')} {w.safetyStock} DOS · {t('exposure')} {w.exposure}%
+            {t('safety')} {w.safetyStock} DOS{w.exposure != null && ` · ${t('exposure')} ${w.exposure}%`}
           </p>
         </>
       ),
@@ -276,7 +277,7 @@ export function DecisionLabView({
           ]}
         />
         <span className="muted" role="status">{lang === 'zh'
-          ? `本次试算 · 已采纳 ${entries.length} 条线路 · 已启用 ${state.strategies.length} 项节点策略`
+          ? `本次试算 · 已采纳 ${entries.length} 条线路${warehouses.length ? ` · ${warehouses.length} 个仓库参与试算 · 已启用 ${state.strategies.length} 项节点策略` : ''}`
           : `Scenario · ${entries.length} adopted routes · ${state.strategies.length} active strategies`}</span>
       </div>
       {view === 'routes' && (
@@ -288,7 +289,8 @@ export function DecisionLabView({
           adopt={adopt}
         />
       )}
-      {view === 'nodes' && (
+      {view === 'nodes' && !warehouses.length && <div className="surface empty">MiroFish 暂无可试算的仓库。需要可定位的仓库及商品在手量、安全库存和周需求。</div>}
+      {view === 'nodes' && warehouses.length > 0 && (
         <div className="node-lab-layout">
           <div className="decision-main">
             <div className="surface map-card">
@@ -330,10 +332,11 @@ export function DecisionLabView({
                   <Badge tone="good">{t('whatIf')}</Badge>
                 </div>
               </div>
+              <p className="muted" style={{ margin: '0 16px' }}>仅统计 MiroFish 已记录商品，按周需求折算日均出库量。风险情景下的库存天数为试算值。</p>
               <div className="dos-chart">
                 {warehouses.map((w) => (
                   <div className="dos-row" key={w.id}>
-                    <strong>{anchors[w.anchor].name[lang]}
+                    <strong>{w.name[lang]}
                       <small>{lang === 'zh' ? '安全线' : 'Floor'} {w.safetyStock} {t('days')}</small>
                     </strong>
                     <div className="dos-bars">

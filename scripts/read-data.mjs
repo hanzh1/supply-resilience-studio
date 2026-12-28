@@ -10,7 +10,7 @@ export function readBusinessFile(role, path) {
       const fields =
         role === 'news'
           ? ['events', 'extraSources', 'watchlistTemplates']
-          : ['avoidanceIds', 'topLanes', 'warehouses', 'strategies']
+          : ['avoidanceIds', 'topLanes', 'strategies']
       for (const field of fields) {
         if (!Array.isArray(value?.[field])) throw new Error(`expected an array at ${field}`)
       }

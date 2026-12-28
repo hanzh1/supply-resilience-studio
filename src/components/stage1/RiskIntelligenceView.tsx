@@ -136,7 +136,7 @@ export function RiskIntelligenceView({
   const branch = state.simulationStatus === 'ready' ? activeBranch(state.simulation, state.branchId) : undefined
   const round = branch && state.simulation?.rounds.find(item => item.branches.includes(branch))
   const criticalCount = selectedEvents.filter(event => severity(event.score) === 'critical').length
-  const atRisk = branch?.warehouses.filter(warehouse => warehouse.level !== 'healthy').length
+  const atRisk = branch?.warehouses.length ? branch.warehouses.filter(warehouse => warehouse.level !== 'healthy').length : undefined
   const pending = state.simulationStatus === 'loading' ? '…' : '—'
   const hiddenCount = selectedEvents.filter(event => !filtered.includes(event)).length
   const clearFilters = () => {
@@ -390,7 +390,7 @@ export function RiskIntelligenceView({
             {criticalCount > 0 && <Badge tone="critical">{criticalCount} {zh ? '项危急' : 'critical'}</Badge>}
           </div>
           <div><span>{t('laneImpact')}</span><strong>{laneIds.length}</strong></div>
-          <div><span>{zh ? '预计风险仓' : 'At-risk warehouses'}</span><strong className={atRisk ? 'risk-alert' : ''}>{atRisk ?? pending}</strong></div>
+          <div><span>{zh ? '预计风险仓' : 'At-risk warehouses'}</span><strong className={atRisk ? 'risk-alert' : ''}>{atRisk ?? (branch ? '暂无数据' : pending)}</strong></div>
           <div><span>{zh ? '预计延误' : 'Est. delay'}</span><strong>{branch ? formatDelay(branch.delayDays, language) : pending}</strong></div>
         </div>
         <div className="risk-next">
@@ -495,7 +495,7 @@ export function RiskIntelligenceView({
           </div>
         </aside>
 
-        {/* Right main area: Map (Routes & Risk) + Unified Propagation Chain */}
+        {/* Risk map */}
         <div className="risk-canvas-main">
           <section className="surface map-card">
             <div className="section-head">
@@ -657,19 +657,19 @@ export function RiskIntelligenceView({
               ))}
             </div>
           </section>
-
-          <RiskPropagationFlow
-            state={state}
-            hoveredEventId={hovered}
-            hoveredLaneId={hoveredLane}
-            onHoverEvent={setHovered}
-            onHoverLane={setHoveredLane}
-            onOptimizeLane={openLane}
-            onOpenSimulation={goNext}
-            onOpenDecisionLab={() => openLane(laneIds.includes(state.laneId) ? state.laneId : laneIds[0] ?? state.laneId)}
-          />
         </div>
       </div>
+
+      <RiskPropagationFlow
+        state={state}
+        hoveredEventId={hovered}
+        hoveredLaneId={hoveredLane}
+        onHoverEvent={setHovered}
+        onHoverLane={setHoveredLane}
+        onOptimizeLane={openLane}
+        onOpenSimulation={goNext}
+        onOpenDecisionLab={() => openLane(laneIds.includes(state.laneId) ? state.laneId : laneIds[0] ?? state.laneId)}
+      />
 
       {scoreModelOpen && (
         <RiskScoreModelModal

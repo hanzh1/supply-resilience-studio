@@ -123,10 +123,10 @@ export function NetworkImpactView({ state, isManualRun = false, go, openPlaygrou
   const reportMetrics = branch && <div className="report-metrics">
     <Metric label={t('laneImpact')} value={laneIds.length} icon={<Route size={15} />} tone="plain" />
     <Metric label={labels.leadTime[lang]} value={formatDelay(branch.delayDays, lang)} icon={<Clock size={15} />} tone="high" />
-    <Metric label={t('atRisk')} value={atRisk.length} icon={<Box size={15} />} tone="critical" />
+    <Metric label={t('atRisk')} value={branch.warehouses.length ? atRisk.length : '暂无数据'} icon={<Box size={15} />} tone="critical" />
     <Metric label={labels.pressure[lang]} value={pressureLabels[branch.costPressure][lang]} icon={<TrendingUp size={15} />} tone={levelTones[branch.costPressure]} />
   </div>
-  const reportWarehouses = <div className="report-list">{branch?.warehouses.map(warehouse => <div key={warehouse.entityId}>
+  const reportWarehouses = <div className="report-list">{!branch?.warehouses.length && <p className="muted">暂无可评估的 MiroFish 仓库库存数据</p>}{branch?.warehouses.map(warehouse => <div key={warehouse.entityId}>
     <div><strong>{warehouse.warehouse[lang]}</strong><small>{warehouse.reason[lang]}</small></div>
     <Badge tone={inventoryTones[warehouse.level]}>{inventoryLabels[warehouse.level][lang]}</Badge>
   </div>)}</div>
@@ -227,7 +227,7 @@ export function NetworkImpactView({ state, isManualRun = false, go, openPlaygrou
         <div className="assessment-preview">
           <span>{simulationTracks[branch.track][lang]} · {round?.window}</span>
           <span>{t('laneImpact')} <b>{laneIds.length}</b></span>
-          <span>{t('atRisk')} <b>{atRisk.length}</b></span>
+          <span>{t('atRisk')} <b>{branch?.warehouses.length ? atRisk.length : '—'}</b></span>
           <span>{labels.leadTime[lang]} <b>{formatDelay(branch.delayDays, lang)}</b></span>
           <button className="text-button" onClick={() => { setReportTab('summary'); setView('sim') }}>
             {p('查看推演结果', 'View results')[lang]} <ArrowRight size={14} />

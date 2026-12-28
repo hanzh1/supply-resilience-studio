@@ -48,8 +48,7 @@ export const laneLabel = (id: string, lang: 'zh' | 'en', catalog: ReferenceLane[
         .join(' → ')
     : id
 }
-export const warehouses: WarehouseBaseline[] = scenario.warehouses as unknown as WarehouseBaseline[]
 export const strategies: NodeStrategy[] = scenario.strategies as unknown as NodeStrategy[]
 
-export const computeResilience = (strategyIds: string[], dos: Record<string, number>, delay: number) =>
+export const computeResilience = (warehouses: WarehouseBaseline[], strategyIds: string[], dos: Record<string, number>, delay: number) =>
   evaluateResilience(warehouses, strategies, strategyIds, dos, delay)

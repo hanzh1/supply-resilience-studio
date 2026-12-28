@@ -11,10 +11,10 @@ const events = buildRecentNewsEvents(lanes)
 describe('agentToolsService', () => {
   it('computes node resilience metrics matching computeResilience', () => {
     const strategyIds = ['fujairah', 'salalah']
-    const baseline = nodeScenarioBaseline(undefined)
-    const expected = computeResilience(strategyIds, baseline.dos, baseline.delay)
+    const baseline = nodeScenarioBaseline(fixtureCatalog.ontology)
+    const expected = computeResilience(baseline.warehouses, strategyIds, baseline.dos, baseline.delay)
 
-    const toolCall = runNodeResilienceTool(strategyIds)
+    const toolCall = runNodeResilienceTool(fixtureCatalog.ontology, strategyIds)!
 
     expect(toolCall.tool).toBe('node_resilience')
     expect(toolCall.status).toBe('computed')
@@ -58,7 +58,7 @@ describe('agentToolsService', () => {
     const routeInterview = await provider.interrogateAgent(personas, lanes, routeAgentId!, '如何绕行改靠？')
     expect(routeInterview.toolCall?.tool).toBe('route_compare')
 
-    const nodeInterview = await provider.interrogateAgent(personas, lanes, nodeAgentId!, '塞拉莱前置仓 ROI 如何？')
+    const nodeInterview = await provider.interrogateAgent(personas, lanes, nodeAgentId!, '塞拉莱前置仓 ROI 如何？', undefined, ontology)
     expect(nodeInterview.toolCall?.tool).toBe('node_resilience')
   })
 })
