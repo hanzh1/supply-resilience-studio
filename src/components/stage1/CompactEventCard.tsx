@@ -58,10 +58,29 @@ export function CompactEventCard({
   const Icon = iconByChannel[event.channel]
   const eventTime = event.date.slice(0, 16).replace('T', ' ')
   const shortTime = event.date.slice(5, 16).replace('T', ' ')
+  const scoreTone = event.direction === 'positive' ? 'good' : severity(event.score)
   const laneCount = uniqueLanes(event.lanes).length
-  const avoidedCount = [...event.avoidance, ...(event.suggestions ?? [])].filter(id => avoided.includes(id)).length
   const distinct = event.lanes.filter((item, index, list) => list.findIndex(entry => entry.id === item.id) === index)
   const isCollapsed = Boolean(compact && !detailsOpen)
+
+  const avoidanceOptions = event.avoidance.length || event.suggestions?.length ? (
+    <>
+      {event.avoidance.map(id => (
+        <label key={id} title={severity(event.score) === 'critical'
+          ? '事件评为危急，选中时默认避让，可手动取消'
+          : '明确通行限制，选中事件时自动勾选，可手动调整'}>
+          <input type="checkbox" disabled={!checked} checked={avoided.includes(id)} onChange={() => toggleAvoid(id)} />
+          自动避让 {anchors[id].name[language]}
+        </label>
+      ))}
+      {event.suggestions?.map(id => (
+        <label key={id} title="通行风险提示，未确认封锁。勾选后按避让方案试算">
+          <input type="checkbox" disabled={!checked} checked={avoided.includes(id)} onChange={() => toggleAvoid(id)} />
+          建议避让 {anchors[id].name[language]}
+        </label>
+      ))}
+    </>
+  ) : null
 
   if (isCollapsed) {
     return (
@@ -85,7 +104,7 @@ export function CompactEventCard({
             </h3>
             <button
               type="button"
-              className={`event-score event-score-btn compact tone-${severity(event.score)}`}
+              className={`event-score event-score-btn compact tone-${scoreTone}`}
               onClick={e => {
                 e.stopPropagation()
                 onToggleDetails?.()
@@ -94,7 +113,11 @@ export function CompactEventCard({
               title={zh ? '查看评分依据' : 'View score rationale'}
             >
               <i />
-              {event.direction === 'positive' ? (zh ? '正向' : '+') : <b className="tnum">{event.score}</b>}
+              {event.direction === 'positive' ? (
+                <span>{zh ? '正向' : '+'}</span>
+              ) : (
+                <b className="tnum">{event.score}</b>
+              )}
             </button>
           </div>
           <div className="rail-compact-sub">
@@ -109,11 +132,6 @@ export function CompactEventCard({
             <time className="code muted" dateTime={event.date} title={`${eventTime} UTC`}>
               {shortTime}
             </time>
-            {checked && avoidedCount > 0 && (
-              <span className="rail-compact-avoid">
-                {zh ? `避让 ${avoidedCount}` : `Avoid ${avoidedCount}`}
-              </span>
-            )}
             <button
               type="button"
               className="text-button rail-compact-expand"
@@ -129,6 +147,7 @@ export function CompactEventCard({
             </button>
           </div>
         </div>
+        {avoidanceOptions && <div className="event-association">{avoidanceOptions}</div>}
       </article>
     )
   }
@@ -152,7 +171,7 @@ export function CompactEventCard({
           <div className="rail-meta-right">
             <button
               type="button"
-              className={`event-score event-score-btn tone-${severity(event.score)}`}
+              className={`event-score event-score-btn tone-${scoreTone}`}
               onClick={e => {
                 e.stopPropagation()
                 expand('score')
@@ -190,20 +209,7 @@ export function CompactEventCard({
         {event.impact?.demand_delta_pct != null && <span>需求变化 {event.impact.demand_delta_pct}%</span>}
         {event.impact?.capacity_multiplier != null && <span>可用运力 {Math.round(event.impact.capacity_multiplier * 100)}%</span>}
         {event.mapped === false && <span>未匹配地图锚点</span>}
-        {event.avoidance.map(id => (
-          <label key={id} title={severity(event.score) === 'critical'
-            ? '事件评为危急，选中时默认避让，可手动取消'
-            : '明确通行限制，选中事件时自动勾选，可手动调整'}>
-            <input type="checkbox" disabled={!checked} checked={avoided.includes(id)} onChange={() => toggleAvoid(id)} />
-            自动避让 {anchors[id].name[language]}
-          </label>
-        ))}
-        {event.suggestions?.map(id => (
-          <label key={id} title="通行风险提示，未确认封锁。勾选后按避让方案试算">
-            <input type="checkbox" disabled={!checked} checked={avoided.includes(id)} onChange={() => toggleAvoid(id)} />
-            建议避让 {anchors[id].name[language]}
-          </label>
-        ))}
+        {avoidanceOptions}
       </div>
       <div className="rail-event-foot">
         <button
