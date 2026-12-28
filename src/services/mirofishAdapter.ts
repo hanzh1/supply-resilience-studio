@@ -1,3 +1,4 @@
+import { inferNodeAnchors } from './nodeAnchors'
 import { stripEvidencePrefix } from '../contracts/mirofishDataset.mjs'
 import { pair as p } from '../i18n'
 import type {
@@ -13,7 +14,6 @@ import {
   MIROFISH_AGENT_ENTITY_TYPES,
   MIROFISH_NODE_TYPE_MAP,
   type MirofishEvidenceFile,
-  type MirofishEvidenceItem,
   type MirofishGraphFile,
   type MirofishGraphNode,
   type MirofishNodeType,
@@ -113,30 +113,6 @@ function defaultColumnForNode(node: MirofishGraphNode): number {
     default:
       return 6
   }
-}
-
-function inferNodeAnchors(node: MirofishGraphNode, anchorsCatalog: Record<string, Anchor>): string[] {
-  const props = (node.props ?? {}) as unknown as Record<string, unknown>
-  const candidates: string[] = []
-  for (const key of ['source_id', 'code', 'hub_code', 'warehouse_code']) {
-    const val = props[key]
-    if (typeof val === 'string' && val.trim()) candidates.push(val.trim())
-  }
-  if (Array.isArray(props.legacy_ids)) {
-    for (const id of props.legacy_ids) {
-      if (typeof id === 'string' && id.trim()) candidates.push(id.trim())
-    }
-  }
-
-  const matched: string[] = []
-  for (const raw of candidates) {
-    for (const candidate of [raw, `port:${raw}`, `airport:${raw}`, `city:${raw}`]) {
-      if (anchorsCatalog[candidate] && !matched.includes(candidate)) {
-        matched.push(candidate)
-      }
-    }
-  }
-  return matched
 }
 
 function nodeCountryLabel(node: MirofishGraphNode, countryEnMap: Record<string, string>): Localized {
@@ -279,19 +255,10 @@ export function adaptMirofishDataset(
     })),
     meta: graph.meta,
     graphFingerprint: snapshot.graph_fingerprint,
-    evidencePackage: graph.profile_evidence_package,
     fictionalDisclaimer,
   }
 
-  // 对齐规则 ②：优先从 File A 建索引，缺失时回退到 File B 的 profile_evidence_package.items
-  const evidenceById = new Map<string, MirofishEvidenceItem>()
-  for (const item of graph.profile_evidence_package?.items ?? []) {
-    evidenceById.set(item.evidence_id, item)
-  }
-  for (const item of evidence.items ?? []) {
-    evidenceById.set(item.evidence_id, item)
-  }
-
+  const evidenceById = new Map(evidence.items.map((item, i) => [item.evidence_id, { item, index: i + 1 }]))
   const pkgSha256 = graph.profile_evidence_package?.sha256 ?? ''
   const allowedAgentTypes = new Set<MirofishNodeType>(MIROFISH_AGENT_ENTITY_TYPES)
 
@@ -312,10 +279,10 @@ export function adaptMirofishDataset(
         )
 
       const resolvedEvidence: ResolvedEvidenceRef[] = profile.evidence_refs
-        .map((ref, idx) => {
+        .map(ref => {
           const evId = stripEvidencePrefix(ref, pkgSha256)
           const item = evidenceById.get(evId)
-          return item ? { index: idx + 1, ref, item } : null
+          return item ? { ...item, ref } : null
         })
         .filter((entry): entry is ResolvedEvidenceRef => entry !== null)
 

@@ -5,7 +5,11 @@ import type { AgentPersona, AppState } from '../types'
 import { useRiskSelection } from './useRiskSelection'
 
 export function useSimulation(state: AppState, setState: Dispatch<SetStateAction<AppState>>) {
-  const { selectedEvents: events, laneIds } = useRiskSelection(state)
+  const { selectedEvents, laneIds } = useRiskSelection(state)
+  // Only changes to avoidance relevant to the selected events should restart the simulation.
+  const appliedAvoidance = JSON.stringify(selectedEvents.map(event =>
+    [...event.avoidance, ...(event.suggestions ?? [])].filter(id => state.avoidedAnchors.includes(id)),
+  ))
   const patch = (values: Partial<AppState>) => setState((current) => ({ ...current, ...values }))
   const appliedPersonas = useRef<AgentPersona[]>([])
   const appliedBrief = useRef<string | null>(state.scenarioBrief)
@@ -40,6 +44,8 @@ export function useSimulation(state: AppState, setState: Dispatch<SetStateAction
       manualRun && manualRun !== consumedRun.current ? manualRun.personas : appliedPersonas.current
     const activeBrief =
       manualRun && manualRun !== consumedRun.current ? manualRun.scenarioBrief : appliedBrief.current
+    const avoidance: string[][] = JSON.parse(appliedAvoidance)
+    const events = selectedEvents.map((event, index) => ({ ...event, avoidance: avoidance[index] }))
     const resolvedBrief = activeBrief ?? buildDefaultScenarioBrief(events, laneIds, state.language)
     patch({ runProgress: 0, simulationStatus: 'loading', simulationError: null })
     void services.engine
@@ -74,7 +80,7 @@ export function useSimulation(state: AppState, setState: Dispatch<SetStateAction
         patch({ runProgress: null, simulationStatus: 'error', simulationError: String(error) })
       })
     return () => controller.abort()
-  }, [state.ontology, state.lanes, events, laneIds, manualRun])
+  }, [state.ontology, state.lanes, selectedEvents, appliedAvoidance, laneIds, manualRun])
 
   const run = () => {
     if (state.runProgress !== null || state.simulationStatus === 'loading') return false

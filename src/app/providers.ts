@@ -5,6 +5,8 @@ import { MockSimulationEngine } from '../mocks/simulation/engine'
 import { adaptMirofishDataset, linkOntologyLanes } from '../services/mirofishAdapter'
 import { anchors, sites } from '../services/scenarioCatalog'
 import type { OntologyGraph, ReferenceLane } from '../types'
+import { projectEventGraph } from '../contracts/mirofishDataset.mjs'
+import { evidence as feedEvidence, eventGraph } from '../generated/scenarioBundle.json'
 import { clientConfig } from './config'
 
 interface SimulationServices {
@@ -38,6 +40,14 @@ export function createSimulationServices(
   }
 }
 
-export const simulation = createSimulationServices()
+const loadPublishedFiles = createFileSource()
+export const simulation = createSimulationServices(clientConfig, async (signal) => {
+  const files = await loadPublishedFiles(signal)
+  if (JSON.stringify(files.evidence) !== JSON.stringify(feedEvidence) ||
+      JSON.stringify(projectEventGraph(files.graph.graph)) !== JSON.stringify(eventGraph)) {
+    throw new Error('事件卡片与推演的证据或图谱版本不一致，请重新同步数据并刷新页面。')
+  }
+  return files
+})
 
 export { snapshotRiskIntelligenceProvider as riskIntelligenceService } from '../services/newsSnapshotService'

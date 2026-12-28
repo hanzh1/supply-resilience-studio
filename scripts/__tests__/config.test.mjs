@@ -38,15 +38,15 @@ it('selects complete groups independently, applying dotenv mode and shell preced
     sites: join(root, 'data/local/catalog/sites.json'),
     customAnchors: join(root, 'data/local/catalog/custom-anchors.json'),
     scenario: join(root, 'data/local/scenario.json'),
-    news: join(root, 'data/mock/risk/recent-news.json'),
+    watchlist: join(root, 'data/mock/risk/watchlist.json'),
     sources: join(root, 'data/mock/risk/newsSources.json'),
   })
   expect(config.mirofishDir).toBe(join(root, 'data/local/mirofish'))
   const prod = loadStudioConfig(root, 'production')
-  expect(prod.files.news).toBe(join(root, 'data/local/risk/recent-news.json'))
+  expect(prod.files.watchlist).toBe(join(root, 'data/local/risk/watchlist.json'))
   expect(prod.files.sources).toBe(join(root, 'data/local/risk/newsSources.json'))
   vi.stubEnv('RISK_SOURCE', 'mock')
-  expect(loadStudioConfig(root, 'production').files.news).toBe(config.files.news)
+  expect(loadStudioConfig(root, 'production').files.watchlist).toBe(config.files.watchlist)
 })
 
 it.each(['CATALOG_SOURCE', 'RISK_SOURCE', 'SCENARIO_SOURCE', 'MIROFISH_DATA_SOURCE'])(

@@ -1,7 +1,7 @@
 import { pair as p } from '../../i18n'
 import { fir, hormuz, mandeb, suez } from '../../services/scenarioCatalog'
 import { warehouseStocks } from '../../services/warehouseCatalog'
-import { formatDelay, networkExposure, nodeLanes } from '../../services/simulationContext'
+import { formatDelay, networkExposure } from '../../services/simulationContext'
 import type {
   AgentPersona,
   AgentStance,
@@ -23,31 +23,74 @@ export const stanceIndex: Record<AgentStance, number> = {
 }
 
 export function scenarioFacts(events: RiskEvent[], graph: OntologyGraph) {
-  const operational = events.filter((event) => event.channel !== 'market')
-  const closures = new Set(operational.flatMap((event) => event.avoidance))
-  const exposure = networkExposure(graph, operational)
-  const laneIds = new Set(
-    operational.flatMap((event) =>
-      event.lanes
-        .filter((lane) => lane.exposure === 'must' || lane.exposure === 'main')
-        .map((lane) => lane.id),
-    ),
-  )
+  const negative = events.filter((e) => e.direction !== 'positive' && e.direction !== 'neutral')
+  const operational = negative.filter((e) => e.channel !== 'market')
+  const closures = new Set(operational.flatMap((e) => e.avoidance))
+  const exposure = networkExposure(graph, events)
+  const delayByNode = new Map<string, number>()
+  const demandByNode = new Map<string, number>()
+  const basis: string[] = []
+  let delay = 0
+  for (const event of events) {
+    const impact = event.impact
+    if (!impact) continue
+    if (event.direction === 'positive') {
+      const ports = graph.nodes
+        .filter(
+          (node) =>
+            node.type === 'port' && event.entityIds?.includes(node.id) && !exposure.affected.has(node.id),
+        )
+        .map((node) => node.name.zh)
+      if (ports.length) basis.push('候选保障口岸 ' + ports.join('、'))
+      basis.push(
+        `保障资源涉及 ${event.entityIds?.length ?? 0} 个节点${impact.duration_days ? '，持续 ' + impact.duration_days + ' 天' : ''}，未假定兑现或抵扣延误`,
+      )
+      continue
+    }
+    if (event.direction === 'neutral') continue
+    const { affected } = networkExposure(graph, [event])
+    if (event.channel === 'market') {
+      const pct = impact.demand_delta_pct ?? 0
+      if (pct > 0) {
+        basis.push(`关联仓按周需求增加 ${pct}% 试算，库存数量不变`)
+        for (const id of affected) demandByNode.set(id, Math.max(pct, demandByNode.get(id) ?? 0))
+      }
+      continue
+    }
+    const multiplier = impact.capacity_multiplier
+    let days = impact.delay_days ?? (impact.delay_weeks != null ? impact.delay_weeks * 7 : undefined)
+    if (days != null) basis.push(`${event.id} 给定延误 ${days} 天`)
+    else if (multiplier != null && multiplier > 0 && multiplier < 1) {
+      days = Math.ceil(7 / multiplier - 7)
+      basis.push(
+        `运力降至 ${Math.round(multiplier * 100)}%，假设原本满载的一周货量按剩余运力清完，额外用时向上取整为 ${days} 天`,
+      )
+    }
+    if (days != null) {
+      delay = Math.max(delay, days)
+      for (const id of affected) delayByNode.set(id, Math.max(days, delayByNode.get(id) ?? 0))
+    }
+  }
+  const evidenceBasis =
+    basis.join('。') + (delay && operational.length > 1 ? '。多项延误取最大值，不累加' : '')
   return {
+    delay,
+    delayByNode,
+    demandByNode,
+    evidenceBasis,
+    hasTransport: operational.length > 0,
+    resources: exposure.resources,
     redSea: closures.has(suez) || closures.has(mandeb),
     gulf: closures.has(hormuz),
-    air: closures.has(fir),
+    air: closures.has(fir) || operational.some((e) => e.anchors.includes(fir)),
     port: operational.some(
       (event) =>
         event.channel === 'maritime' ||
         (event.channel === 'weather' && event.anchors.some((anchor) => anchor.startsWith('port:'))),
     ),
-    market: events.some((event) => event.channel === 'market'),
+    market: negative.some((event) => event.channel === 'market'),
     exposed: (id: string) => exposure.affected.has(id),
-    warehouseAffected: (id: string) => {
-      const node = graph.nodes.find((item) => item.id === id)!
-      return exposure.affected.has(id) || nodeLanes(graph, node).some((lane) => laneIds.has(lane))
-    },
+    warehouseAffected: (id: string) => exposure.affected.has(id),
     fallbackOpen: (portId: string) =>
       graph.nodes.some(
         (node) =>
@@ -70,6 +113,12 @@ function timing(
   track: SimulationTrack,
   proactive: boolean,
 ): Pick<SimulationBranch, 'delayDays' | 'delayBasis'> {
+  if (facts.delay && (track === 'baseline' || !(facts.gulf || facts.redSea))) {
+    return { delayDays: [facts.delay, facts.delay], delayBasis: p(facts.evidenceBasis, facts.evidenceBasis) }
+  }
+  if (!facts.hasTransport && facts.evidenceBasis) {
+    return { delayDays: [0, 0], delayBasis: p(facts.evidenceBasis, facts.evidenceBasis) }
+  }
   if (facts.redSea && !(track === 'proactive' && proactive))
     return track === 'compound'
       ? {
@@ -135,7 +184,7 @@ function warehouseImpacts(
   track: SimulationTrack,
   round: number,
   secured: boolean,
-  delayDays: [number, number],
+  branchDelay: [number, number],
 ) {
   const stocks = warehouseStocks(graph)
   const unit = graph.meta?.units?.quantity || ''
@@ -143,6 +192,12 @@ function warehouseImpacts(
     .filter((node) => stocks.has(node.id))
     .map((node): WarehouseImpact => {
       const affected = facts.warehouseAffected(node.id)
+      const pct = facts.demandByNode.get(node.id) ?? 0
+      const localDelay = facts.delayByNode.get(node.id) ?? 0
+      const delayDays: [number, number] =
+        facts.delay && (track === 'baseline' || !(facts.gulf || facts.redSea))
+          ? [localDelay, localDelay]
+          : branchDelay
       const level = !affected
         ? 'healthy'
         : (round === 1 && track !== 'compound') || (track === 'proactive' && secured && round === 3)
@@ -151,9 +206,36 @@ function warehouseImpacts(
             ? 'redline'
             : 'warning'
       const baseline = stocks.get(node.id)!
-      const { weeklyDemand } = baseline
-      const estDos = level === 'redline' ? baseline.safetyStock
-        : level === 'warning' ? baseline.safetyStock + 2 : baseline.dos
+      const weeklyDemand = Math.round(baseline.weeklyDemand * (1 + pct / 100))
+      if (pct || (affected && localDelay && track === 'baseline')) {
+        const coverageDays = Math.round(10 * Math.max(0, baseline.dos / (1 + pct / 100) - delayDays[1])) / 10
+        const safetyDays = baseline.safetyStock
+        const reason = `按已记录商品试算，预计水位 ${coverageDays} 天（安全红线 ${safetyDays} 天，周需求 ${weeklyDemand} ${unit}，增加 ${pct}%），补货预计延误 ${delayDays[1]} 天。`
+        return {
+          entityId: node.id,
+          inventoryAnchor: node.inventoryAnchor,
+          warehouse: node.name,
+          inventoryEstimate: {
+            coverageDays,
+            safetyDays,
+            weeklyDemand,
+            unit,
+            delay: delayDays[1] ? delayDays : undefined,
+          },
+          level:
+            coverageDays <= safetyDays ? 'redline' : coverageDays <= safetyDays + 2 ? 'warning' : 'healthy',
+          reason: p(
+            reason,
+            `Est. ${coverageDays}d DOS (safety floor ${safetyDays}d, ${weeklyDemand}/wk demand), replenishment delay ${delayDays[1]}d.`,
+          ),
+        }
+      }
+      const estDos =
+        level === 'redline'
+          ? baseline.safetyStock
+          : level === 'warning'
+            ? baseline.safetyStock + 2
+            : baseline.dos
 
       let metricsZh = `按已记录商品试算，预计水位 ${estDos} 天（安全红线 ${baseline.safetyStock} 天，周需求 ${weeklyDemand} ${unit}）`
       let metricsEn = `Est. ${estDos}d DOS (safety floor ${baseline.safetyStock}d, ${weeklyDemand}/wk demand)`
@@ -219,20 +301,22 @@ export function simulateBranch(
   const affectedNodes = enabled.filter(
     (persona) =>
       request.events.length &&
-      (facts.exposed(persona.entityId) ||
-        facts.warehouseAffected(persona.entityId) ||
-        persona.entityId === 'FAC_SZ' ||
-        persona.entityId === 'LSP_GLOBAL_COORD' ||
-        ((persona.entityId === 'LSP_SEA_MAIN' || persona.entityId === 'LSP_CN_EXP_CUS') &&
-          (facts.redSea || facts.gulf || facts.port)) ||
-        (persona.entityId === 'LSP_AIR_CARGO' && (facts.air || facts.redSea || facts.gulf)) ||
-        ((persona.entityId === 'LSP_GCC_DIST' ||
-          persona.entityId === 'LSP_UAE_IMP_CUS' ||
-          persona.entityId === 'WH_GCC_OMN') &&
-          (facts.gulf || facts.redSea)) ||
-        ((persona.entityId === 'HUB_DXB_JAFZA' || persona.entityId === 'LSP_JAFZA_YARD') &&
-          (facts.gulf || facts.air)) ||
-        (persona.entityId === 'HUB_RUH_DC' && (facts.redSea || facts.gulf))),
+      (!facts.hasTransport
+        ? facts.exposed(persona.entityId) || facts.resources.has(persona.entityId)
+        : facts.exposed(persona.entityId) ||
+          facts.warehouseAffected(persona.entityId) ||
+          persona.entityId === 'FAC_SZ' ||
+          persona.entityId === 'LSP_GLOBAL_COORD' ||
+          ((persona.entityId === 'LSP_SEA_MAIN' || persona.entityId === 'LSP_CN_EXP_CUS') &&
+            (facts.redSea || facts.gulf || facts.port)) ||
+          (persona.entityId === 'LSP_AIR_CARGO' && (facts.air || facts.redSea || facts.gulf)) ||
+          ((persona.entityId === 'LSP_GCC_DIST' ||
+            persona.entityId === 'LSP_UAE_IMP_CUS' ||
+            persona.entityId === 'WH_GCC_OMN') &&
+            (facts.gulf || facts.redSea)) ||
+          ((persona.entityId === 'HUB_DXB_JAFZA' || persona.entityId === 'LSP_JAFZA_YARD') &&
+            (facts.gulf || facts.air)) ||
+          (persona.entityId === 'HUB_RUH_DC' && (facts.redSea || facts.gulf))),
   )
   const priorActions = new Map(previous?.decisions.map((decision) => [decision.personaId, decision.action]))
   const alternativeOpen =
@@ -445,9 +529,17 @@ export function simulateBranch(
     likelihood,
     ...branchTiming,
     costPressure,
-    assessment: request.events.length ? assessment : undefined,
+    assessment:
+      !facts.hasTransport && facts.evidenceBasis
+        ? p(facts.evidenceBasis, facts.evidenceBasis)
+        : request.events.length
+          ? assessment
+          : undefined,
     warehouses: warehouseImpacts(graph, facts, track, round, ready, branchTiming.delayDays),
-    summary,
+    summary:
+      facts.evidenceBasis && (!facts.hasTransport || track === 'baseline')
+        ? p(facts.evidenceBasis, facts.evidenceBasis)
+        : summary,
     decisions,
     negotiation,
   }

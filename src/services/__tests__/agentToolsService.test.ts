@@ -45,6 +45,13 @@ describe('agentToolsService', () => {
     const { ontology, personas } = fixtureCatalog
     const result = await provider.runSimulation({ events: events.slice(0, 2), personas }, { ontology, lanes })
 
+    const selected = new Set(events.slice(0, 2).map(event => event.id))
+    const tags = result.oasis?.posts.flatMap(post => post.evidenceTags) ?? []
+    expect(tags.length).toBeGreaterThan(0)
+    for (const tag of tags) {
+      const index = Number(tag.slice(2, -1))
+      expect(selected.has(events[index - 1].id)).toBe(true)
+    }
     const postsWithTools = result.oasis?.posts.filter((post) => post.toolCalls?.length) ?? []
     expect(postsWithTools.length).toBeGreaterThan(0)
     expect(postsWithTools.some((post) => post.toolCalls?.some((tc) => tc.tool === 'route_compare'))).toBe(true)

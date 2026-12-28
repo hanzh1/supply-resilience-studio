@@ -69,8 +69,9 @@ export function buildOasisTrace(
     rounds[1]?.branches.find((branch) => branch.track === 'proactive') ?? rounds[1]?.branches[0]
 
   const clampSentiment = (value: number) => Number(Math.max(-1, Math.min(1, value)).toFixed(2))
+  const selected = new Set(request.events.map(event => event.id))
   const evTags = (persona: AgentPersona) =>
-    (persona.resolvedEvidence ?? []).slice(0, 2).map((ev) => `[E${ev.index}]`)
+    (persona.resolvedEvidence ?? []).filter(ev => selected.has(ev.item.evidence_id)).slice(0, 2).map((ev) => `[E${ev.index}]`)
   const hourAt = (persona: AgentPersona, idx: number) => {
     const hours = persona.scenarioOverlay?.active_hours
     const h = hours?.length ? hours[idx % hours.length] : 8 + idx * 2
@@ -112,7 +113,10 @@ export function buildOasisTrace(
       actionType,
       replyToPostId: replyTo?.id,
       replyToUserName: replyTo?.userName,
-      content,
+      content: facts.evidenceBasis && (!facts.hasTransport || (facts.air && !facts.port) ||
+          (persona.entityId === 'LSP_AIR_CARGO' && !facts.air))
+        ? p(`${persona.role.zh} · ${facts.evidenceBasis}。${round === 1 ? '核对本轮影响范围。' : round === 2 ? '复核可用资源与库存。' : '按试算结果跟踪补货。'}`, content.en)
+        : content,
       evidenceTags: evTags(persona),
       hashtags: [...new Set([...extraTags, ...rotatedTags])].slice(0, 3),
       sentiment: clampSentiment(baseBias + sentimentDelta),
@@ -363,7 +367,9 @@ export function buildOasisTrace(
     })
   }
 
-  const consensus = !request.events.length
+  const consensus = facts.evidenceBasis && (!facts.hasTransport || !facts.port || !enabled.length)
+    ? p(facts.evidenceBasis, facts.evidenceBasis)
+    : !request.events.length
     ? p(
         '当前未勾选外部风险事件，OASIS 群体模拟显示各 Agent 维持常规补货与基线排班。',
         'No risk events selected; OASIS simulation shows all agents maintaining routine replenishment.',

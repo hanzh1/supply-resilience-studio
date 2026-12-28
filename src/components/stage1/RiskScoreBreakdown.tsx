@@ -79,7 +79,7 @@ export function RiskScoreModelModal({
 
       {scoredEvents.length > 0 && (
         <div className="score-matrix-wrap">
-          <h3>{zh ? '当前事件打分拆解' : 'Current Event Score Breakdown'}</h3>
+          <h3>{zh ? '当前事件打分拆解（跨源印证、时间紧迫度和业务暴露度为模拟值）' : 'Current Event Score Breakdown'}</h3>
           <table className="score-matrix-table">
             <thead>
               <tr>

@@ -51,6 +51,13 @@ export interface RiskScoreBreakdown {
 }
 export interface Evidence { headline: string; source: string; date: string; channel: Channel }
 export interface RiskEvent {
+  impact?: MirofishEvidenceItem['impact']
+  transportModes?: Mode[]
+  suggestions?: string[]
+  entityIds?: string[]
+  evidenceIndex?: number
+  mapped?: boolean
+  direction?: MirofishEvidenceItem['impact']['direction']
   id: string; title: Localized; shortLabel?: Localized; summary: Localized; score: number; scoreBreakdown?: RiskScoreBreakdown; channel: Channel; date: string; region?: string
   anchors: string[]; avoidance: string[]; coordinates: Coordinates; evidence: Evidence[]; lanes: LaneImpact[]
 }

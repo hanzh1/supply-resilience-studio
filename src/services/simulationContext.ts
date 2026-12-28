@@ -110,33 +110,57 @@ export function buildDefaultScenarioBrief(events: RiskEvent[], laneIds: string[]
 }
 
 export function networkExposure(graph: OntologyGraph, events: RiskEvent[]) {
-  const anchors = new Set(events.flatMap(event => [...event.anchors, ...event.avoidance]))
-  const direct = new Set(graph.nodes.filter(node => node.anchors.some(anchor => anchors.has(anchor))).map(node => node.id))
-  const affected = new Set(direct)
-  // Exposure runs from chokepoint/airspace back to exposed ports.
-  for (const edge of graph.edges) {
-    if (edge.type === 'EXPOSED_TO' && direct.has(edge.target)) affected.add(edge.source)
-  }
-  // Freight flows downstream via SUPPLIES edges.
-  const supplies = graph.edges.filter(edge => edge.type === 'SUPPLIES')
-  let changed = true
-  while (changed) {
-    changed = false
-    for (const edge of supplies) {
-      if (affected.has(edge.source) && !affected.has(edge.target)) {
-        affected.add(edge.target)
-        changed = true
+  const direct = new Set<string>()
+  const affected = new Set<string>()
+  const resources = new Set<string>()
+  const nodes = new Map(graph.nodes.map(node => [node.id, node]))
+  // Traverse separately so a second event cannot unlock unrelated modes for the first one.
+  for (const event of events) {
+    const entities = new Set(event.entityIds ?? [])
+    if (event.direction === 'positive' || event.direction === 'neutral') {
+      for (const id of entities) if (nodes.has(id)) resources.add(id)
+      continue
+    }
+    const demand = event.channel === 'market'
+    const anchors = new Set([...event.anchors, ...event.avoidance])
+    const modes = event.transportModes ?? []
+    const permits = (mode: unknown) =>
+      !modes.length || (mode !== 'sea' && mode !== 'air') || modes.includes(mode)
+    const permittedNode = (id: string) => permits(nodes.get(id)?.props?.mode)
+    const reached = new Set<string>()
+    for (const node of graph.nodes) {
+      if (entities.has(node.id) || (!demand && permittedNode(node.id) &&
+          node.anchors.some(anchor => anchors.has(anchor)))) {
+        direct.add(node.id)
+        reached.add(node.id)
       }
     }
-  }
-  // Operational dependencies and stocked products propagate one hop from affected ports/hubs/warehouses.
-  for (const edge of graph.edges) {
-    if ((edge.type === 'DEPENDS_ON' || edge.type === 'OPERATED_BY') && affected.has(edge.source)) {
-      affected.add(edge.target)
+    if (!demand) {
+      for (const edge of graph.edges) {
+        if (edge.type === 'EXPOSED_TO' && reached.has(edge.target) && permittedNode(edge.source))
+          reached.add(edge.source)
+      }
     }
-    if (edge.type === 'STOCKS' && affected.has(edge.source)) {
-      affected.add(edge.target)
+    // Demand follows named distribution hubs to their warehouses, never upstream factories to ports.
+    const supplies = graph.edges.filter(edge => edge.type === 'SUPPLIES' &&
+      (demand ? nodes.get(edge.source)?.type === 'hub' && nodes.get(edge.target)?.type === 'warehouse'
+        : permits(edge.props?.mode) && permittedNode(edge.source) && permittedNode(edge.target)))
+    for (let changed = true; changed;) {
+      changed = false
+      for (const edge of supplies) {
+        if (reached.has(edge.source) && !reached.has(edge.target)) {
+          reached.add(edge.target)
+          changed = true
+        }
+      }
     }
+    const frontier = new Set(reached)
+    for (const edge of graph.edges) {
+      if (frontier.has(edge.source) && (edge.type === 'STOCKS' ||
+          (!demand && (edge.type === 'DEPENDS_ON' || edge.type === 'OPERATED_BY') && permittedNode(edge.target))))
+        reached.add(edge.target)
+    }
+    for (const id of reached) affected.add(id)
   }
-  return { direct, affected }
+  return { direct, affected, resources }
 }

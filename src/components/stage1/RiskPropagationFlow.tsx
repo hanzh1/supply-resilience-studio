@@ -19,6 +19,7 @@ import {
 } from '../../services/simulationContext'
 import {
   buildRiskPropagation,
+  keyPropagation,
   traceConnectedChain,
   type PropagationLink,
 } from '../../services/riskPropagation'
@@ -43,7 +44,9 @@ const inventoryTones: Record<InventoryLevel | 'exposed', string> = {
   exposed: 'guarded',
 }
 
-const MAX_VISIBLE = 4
+function countLabel(visible: number, total: number) {
+  return visible === total ? total : `${visible} / ${total}`
+}
 
 export function RiskPropagationFlow({
   state,
@@ -68,9 +71,7 @@ export function RiskPropagationFlow({
   const t = translator(lang)
   const [pinned, setPinned] = useState<FocusTarget | null>(null)
   const [hoveredNode, setHoveredNode] = useState<FocusTarget | null>(null)
-  const [showAllLanes, setShowAllLanes] = useState(false)
-  const [showAllMid, setShowAllMid] = useState(false)
-  const [showAllOutcomes, setShowAllOutcomes] = useState(false)
+  const [showAll, setShowAll] = useState(false)
   const [curves, setCurves] = useState<DrawnCurve[]>([])
   const [svgSize, setSvgSize] = useState({ width: 0, height: 0 })
 
@@ -78,7 +79,14 @@ export function RiskPropagationFlow({
   const itemRefs = useRef<Map<string, HTMLElement>>(new Map())
 
   const { selectedEvents } = useRiskSelection(state)
-  const branch = state.simulationStatus === 'ready' ? activeBranch(state.simulation, state.branchId) : undefined
+  const readyBranch = state.simulationStatus === 'ready' ? activeBranch(state.simulation, state.branchId) : undefined
+  // Keep the last complete layout while avoidance changes rerun the same selection.
+  const [snapshot, setSnapshot] = useState({ selectedEvents, branch: readyBranch })
+  useLayoutEffect(() => {
+    if (state.simulationStatus !== 'loading') setSnapshot({ selectedEvents, branch: readyBranch })
+  }, [selectedEvents, readyBranch, state.simulationStatus])
+  const refreshing = state.simulationStatus === 'loading' && snapshot.selectedEvents === selectedEvents && !!snapshot.branch
+  const branch = refreshing ? snapshot.branch : readyBranch
 
   const model = useMemo(
     () =>
@@ -88,9 +96,8 @@ export function RiskPropagationFlow({
         state.ontology,
         branch,
         lang,
-        state.simulationStatus === 'loading',
       ),
-    [selectedEvents, state.lanes, state.ontology, branch, lang, state.simulationStatus],
+    [selectedEvents, state.lanes, state.ontology, branch, lang],
   )
 
   const outsideGraph = branch?.warehouses.filter(warehouse =>
@@ -99,8 +106,8 @@ export function RiskPropagationFlow({
 
   // Sync external hover from map or event list (memoized so chain/useLayoutEffect do not loop)
   const effectiveFocus: FocusTarget | null = useMemo(() => {
-    if (hoveredNode) return hoveredNode
     if (pinned) return pinned
+    if (hoveredNode) return hoveredNode
     if (hoveredLaneId && model.lanes.some(l => l.id === hoveredLaneId)) {
       return { column: 'lane', id: hoveredLaneId }
     }
@@ -123,9 +130,21 @@ export function RiskPropagationFlow({
     if (!exists) setPinned(null)
   }, [model, pinned])
 
-  const visibleLanes = showAllLanes ? model.lanes : model.lanes.slice(0, MAX_VISIBLE)
-  const visibleMids = showAllMid ? model.midNodes : model.midNodes.slice(0, MAX_VISIBLE)
-  const visibleOutcomes = showAllOutcomes ? model.outcomes : model.outcomes.slice(0, MAX_VISIBLE)
+  const keyView = useMemo(() => keyPropagation(model), [model])
+  const visible = pinned && chain ? {
+    events: model.events.filter(item => chain.events.has(item.id)),
+    lanes: model.lanes.filter(item => chain.lanes.has(item.id)),
+    midNodes: model.midNodes.filter(item => chain.mids.has(item.id)),
+    outcomes: model.outcomes.filter(item => chain.outcomes.has(item.id)),
+  } : showAll ? model : keyView
+  const { events: visibleEvents, lanes: visibleLanes, midNodes: visibleMids, outcomes: visibleOutcomes } = visible
+  const hiddenCount = (ids: Set<string>, rows: { id: string }[]) =>
+    ids.size - rows.filter(item => ids.has(item.id)).length
+  const hidden = chain && !pinned
+    ? hiddenCount(chain.lanes, visibleLanes) + hiddenCount(chain.mids, visibleMids)
+      + hiddenCount(chain.outcomes, visibleOutcomes)
+    : 0
+  const riskCount = visibleOutcomes.filter(item => item.level === 'warning' || item.level === 'redline').length
 
   const registerRef = useCallback(
     (key: string) => (el: HTMLElement | null) => {
@@ -152,11 +171,6 @@ export function RiskPropagationFlow({
       }
       return rect
     }
-    const visibleCenter = (element: HTMLElement, rect: DOMRect) => {
-      const bounds = measure(element.parentElement!)
-      const center = rect.top + rect.height / 2
-      return center >= bounds.top && center <= bounds.bottom
-    }
     setSvgSize(prev =>
       prev.width === boardRect.width && prev.height === boardRect.height
         ? prev
@@ -176,7 +190,6 @@ export function RiskPropagationFlow({
         if (!fromEl || !toEl) continue
         const fromRect = measure(fromEl)
         const toRect = measure(toEl)
-        if (!visibleCenter(fromEl, fromRect) || !visibleCenter(toEl, toRect)) continue
         const x1 = fromRect.right - boardRect.left
         const y1 = fromRect.top + fromRect.height / 2 - boardRect.top
         const x2 = toRect.left - boardRect.left
@@ -196,6 +209,7 @@ export function RiskPropagationFlow({
       }
     }
 
+    addLinks(model.eventToOutcome, 'event', 'outcome', chain?.eventToOutcome)
     addLinks(model.eventToLane, 'event', 'lane', chain?.eventToLane)
     addLinks(model.laneToMid, 'lane', 'mid', chain?.laneToMid)
     addLinks(model.midToOutcome, 'mid', 'outcome', chain?.midToOutcome)
@@ -218,7 +232,7 @@ export function RiskPropagationFlow({
 
   useLayoutEffect(() => {
     recomputeCurves()
-  }, [recomputeCurves, visibleLanes.length, visibleMids.length, visibleOutcomes.length])
+  }, [recomputeCurves, showAll, pinned])
 
   useEffect(() => {
     const board = boardRef.current
@@ -228,9 +242,14 @@ export function RiskPropagationFlow({
     return () => observer.disconnect()
   }, [recomputeCurves])
 
-  const togglePin = (target: FocusTarget) => {
+  const togglePin = (target: FocusTarget | null) => {
+    setHoveredNode(null)
+    onHoverEvent(null)
+    onHoverLane(null)
+    const head = boardRef.current?.parentElement?.previousElementSibling
+    if (head && head.getBoundingClientRect().top < 72) head.scrollIntoView({ block: 'start' })
     setPinned(current =>
-      current && current.column === target.column && current.id === target.id ? null : target,
+      current && target && current.column === target.column && current.id === target.id ? null : target,
     )
   }
 
@@ -253,14 +272,23 @@ export function RiskPropagationFlow({
           <Network size={16} className="section-head-icon" />
           <h2>{p('已选事件的风险传导', 'Risk → Existing Routes → Graph Propagation')[lang]}</h2>
         </div>
-        {hasSelection && !pinned && lang === 'zh' && (
-          <span className="muted">悬停查看关联，点击锁定，再次点击解除</span>
-        )}
-        {pinned && (
+        {hasSelection && (
           <div className="propagation-head-actions">
-            <button type="button" className="text-button" onClick={() => setPinned(null)}>
-              {p('清除锁定高亮', 'Clear focus')[lang]}
-            </button>
+            {pinned ? (
+              <button type="button" className="text-button" onClick={() => togglePin(null)}>
+                返回{showAll ? '全部' : '关键'}链路
+              </button>
+            ) : (
+              <span className="muted">{hidden ? `另有 ${hidden} 个关联项，点击查看完整链路` : '悬停查看关联，点击聚焦链路'}</span>
+            )}
+            <div className="prop-switch" role="group" aria-label="传导链范围">
+              {[false, true].map(all => (
+                <button key={String(all)} type="button" aria-pressed={!pinned && showAll === all}
+                  onClick={() => { togglePin(null); setShowAll(all) }}>
+                  {all ? '全部链路' : '关键链路'}
+                </button>
+              ))}
+            </div>
           </div>
         )}
       </div>
@@ -271,7 +299,7 @@ export function RiskPropagationFlow({
         </div>
       ) : (
         <div className="propagation-board-wrap">
-          <div className="propagation-board" ref={boardRef} onScrollCapture={recomputeCurves}>
+          <div className="propagation-board" ref={boardRef}>
             {svgSize.width > 0 && svgSize.height > 0 && (
               <svg
                 className="propagation-svg"
@@ -297,10 +325,10 @@ export function RiskPropagationFlow({
                   <AlertTriangle size={14} />
                   {p('风险事件源', 'Risk events')[lang]}
                 </h3>
-                <span className="prop-col-count tnum">{model.events.length}</span>
+                <span className="prop-col-count tnum">{countLabel(visibleEvents.length, model.events.length)}</span>
               </header>
               <div className="prop-list">
-                {model.events.map(item => {
+                {visibleEvents.map(item => {
                   const active = isHighlighted('event', item.id)
                   const dim = isDimmed('event', item.id)
                   const isPinned = pinned?.column === 'event' && pinned.id === item.id
@@ -344,10 +372,10 @@ export function RiskPropagationFlow({
                   <Route size={14} />
                   {p('受影响现有路线', 'Existing routes')[lang]}
                 </h3>
-                <span className="prop-col-count tnum">{model.lanes.length}</span>
+                <span className="prop-col-count tnum">{countLabel(visibleLanes.length, model.lanes.length)}</span>
               </header>
               <div className="prop-list">
-                {!model.lanes.length && <p className="prop-empty">当前未匹配到受影响线路</p>}
+                {!visibleLanes.length && <p className="prop-empty">当前未匹配到受影响线路</p>}
                 {visibleLanes.map(lane => {
                   const active = isHighlighted('lane', lane.id)
                   const dim = isDimmed('lane', lane.id)
@@ -402,17 +430,7 @@ export function RiskPropagationFlow({
                   )
                 })}
               </div>
-              {model.lanes.length > MAX_VISIBLE && (
-                <button
-                  type="button"
-                  className="prop-more-btn"
-                  onClick={() => setShowAllLanes(v => !v)}
-                >
-                  {showAllLanes
-                    ? p('收起路线列表', 'Show fewer lanes')[lang]
-                    : `${p('展开其余', 'Show')[lang]} ${model.lanes.length - MAX_VISIBLE} ${p('条路线', 'more lanes')[lang]}`}
-                </button>
-              )}
+
             </div>
 
             {/* Column 3: Graph Hubs, Bottlenecks & Carriers */}
@@ -422,10 +440,10 @@ export function RiskPropagationFlow({
                   <GitFork size={14} />
                   {p('关键枢纽与承运商', 'Hubs & carriers')[lang]}
                 </h3>
-                <span className="prop-col-count tnum">{model.midNodes.length}</span>
+                <span className="prop-col-count tnum">{countLabel(visibleMids.length, model.midNodes.length)}</span>
               </header>
               <div className="prop-list">
-                {!model.midNodes.length && <p className="prop-empty">当前未匹配到关联枢纽或承运商</p>}
+                {!visibleMids.length && <p className="prop-empty">当前未匹配到关联枢纽或承运商</p>}
                 {visibleMids.map(item => {
                   const active = isHighlighted('mid', item.id)
                   const dim = isDimmed('mid', item.id)
@@ -454,17 +472,7 @@ export function RiskPropagationFlow({
                   )
                 })}
               </div>
-              {model.midNodes.length > MAX_VISIBLE && (
-                <button
-                  type="button"
-                  className="prop-more-btn"
-                  onClick={() => setShowAllMid(v => !v)}
-                >
-                  {showAllMid
-                    ? p('收起图谱节点', 'Show fewer nodes')[lang]
-                    : `${p('展开其余', 'Show')[lang]} ${model.midNodes.length - MAX_VISIBLE} ${p('个节点', 'more nodes')[lang]}`}
-                </button>
-              )}
+
             </div>
 
             {/* Column 4: Warehouses & Delivery Outcomes */}
@@ -474,13 +482,13 @@ export function RiskPropagationFlow({
                   <Warehouse size={14} />
                   {p('仓网与交付后果', 'Warehouses & delivery')[lang]}
                 </h3>
-                {lang === 'zh' && model.outcomes.length > 0 && (
-                  <span className="prop-breakdown">{branch?.warehouses.length ? `图中风险仓 ${model.summary.atRiskWarehouses} · 其他节点 ${model.outcomes.length - model.summary.atRiskWarehouses}` : '暂无库存评估'}</span>
+                {lang === 'zh' && visibleOutcomes.length > 0 && (
+                  <span className="prop-breakdown">{refreshing ? '重算中 · 显示上次结果' : branch?.warehouses.length ? `图中风险仓 ${riskCount} · 其他节点 ${visibleOutcomes.length - riskCount}` : '暂无库存评估'}</span>
                 )}
-                <span className="prop-col-count tnum">{model.outcomes.length}</span>
+                <span className="prop-col-count tnum">{countLabel(visibleOutcomes.length, model.outcomes.length)}</span>
               </header>
               <div className="prop-list">
-                {!model.outcomes.length && <p className="prop-empty">暂无可推导的仓网影响</p>}
+                {!visibleOutcomes.length && <p className="prop-empty">暂无可推导的仓网影响</p>}
                 {visibleOutcomes.map(item => {
                   const active = isHighlighted('outcome', item.id)
                   const dim = isDimmed('outcome', item.id)
@@ -518,17 +526,7 @@ export function RiskPropagationFlow({
                   )
                 })}
               </div>
-              {model.outcomes.length > MAX_VISIBLE && (
-                <button
-                  type="button"
-                  className="prop-more-btn"
-                  onClick={() => setShowAllOutcomes(v => !v)}
-                >
-                  {showAllOutcomes
-                    ? p('收起下游节点', 'Show fewer outcomes')[lang]
-                    : `${p('展开其余', 'Show')[lang]} ${model.outcomes.length - MAX_VISIBLE} ${p('个下游节点', 'more outcomes')[lang]}`}
-                </button>
-              )}
+
             </div>
           </div>
 

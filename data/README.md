@@ -15,12 +15,12 @@
 | 变量 | 两个数据根目录下的相对路径 | 要求 |
 | --- | --- | --- |
 | `CATALOG_SOURCE` | `catalog/sites.json`、`catalog/lanes.json`、`catalog/custom-anchors.json` | 三份数组。无自定义锚点时第三份填 `[]` |
-| `RISK_SOURCE` | `risk/recent-news.json`、`risk/newsSources.json` | 新闻回放快照与来源列表都要提供 |
+| `RISK_SOURCE` | `risk/watchlist.json`、`risk/newsSources.json` | 仅配置关键词和来源列表 |
 | `SCENARIO_SOURCE` | `scenario.json` | 区域锚点、优先航线与策略 |
 | `MIROFISH_DATA_SOURCE` | `mirofish/evidence.json`、`mirofish/graph.json`、`mirofish/snapshot.json` | 必须提供同一组证据、图谱、人设快照 |
 | 同上 | `mirofish/overlay.json`、`mirofish/report.md` | 可选。分别提供节点映射和影响评估报告 |
 
-文件结构参考 [mock](mock/)。自定义锚点按 ID 替换或追加到基准记录中。图谱人设的节点引用必须存在，证据可来自 evidence.json 或图谱内嵌证据包。同步和浏览器都检查这两类引用。
+文件结构参考 [mock](mock/)。自定义锚点按 ID 替换或追加到基准记录中。图谱人设的节点引用必须存在，事件卡片和人设引用统一使用 evidence.json，图谱内嵌包仅用于解析引用前缀。同步和浏览器都检查这两类引用。
 
 ## 维护与验证
 

@@ -1,4 +1,8 @@
-import type { RiskIntelligenceProvider } from '../contracts/risk'
+import { severity } from './scenarioCatalog'
+import { createEventMatcher } from './eventMatcher'
+import type { MirofishEvidenceItem } from '../types/mirofish'
+import { mockRiskFactors } from '../mocks/riskFactors'
+import type { RiskFactorProvider, RiskIntelligenceProvider } from '../contracts/risk'
 import { exposureRank } from './riskSelection'
 import bundle from '../generated/referenceBundle.json'
 import scenarioBundle from '../generated/scenarioBundle.json'
@@ -12,12 +16,10 @@ import type {
   ReferenceLane,
   RiskEvent,
   RiskFeedWindow,
-  RiskScoreBreakdown,
-  RiskScoreFactorKey,
   WatchlistKeyword,
 } from '../types'
 
-const { news: recentNews, sources: defaultNewsSources } = scenarioBundle
+const { evidence, watchlist, sources: defaultNewsSources } = scenarioBundle
 const anchors: Record<string, Anchor> = bundle.anchors
 
 export function computeAnchorImpacts(lanes: ReferenceLane[], targets: string[], modes?: Mode[]): LaneImpact[] {
@@ -35,43 +37,60 @@ export function computeAnchorImpacts(lanes: ReferenceLane[], targets: string[], 
     .sort((a, b) => exposureRank[b.exposure] - exposureRank[a.exposure])
 }
 
-export const snapshotWindow: RiskFeedWindow = recentNews.window
-
-interface SnapshotEventSeed {
-  id: string
-  title: RiskEvent['title']
-  shortLabel: NonNullable<RiskEvent['shortLabel']>
-  summary: RiskEvent['summary']
-  score: number
-  scoreFactors?: Pick<RiskScoreBreakdown, RiskScoreFactorKey>
-  channel: RiskEvent['channel']
-  date: string
-  region: string
-  anchors: string[]
-  avoidance: string[]
-  modes: Mode[]
-  evidence: RiskEvent['evidence']
+const matchEvent = createEventMatcher(scenarioBundle.eventGraph, anchors)
+const items = evidence.items as unknown as MirofishEvidenceItem[]
+const dates = items.map(item => item.event_date).sort()
+export const snapshotWindow: RiskFeedWindow = {
+  start: dates[0] ?? '',
+  end: dates.at(-1) ?? '',
 }
-
-const eventSeeds = recentNews.events as unknown as SnapshotEventSeed[]
-const extraSources = recentNews.extraSources as unknown as NewsSource[]
-const watchlistTemplates = recentNews.watchlistTemplates as unknown as {
+const extraSources: NewsSource[] = items.map(item => ({
+  name: item.source_ref,
+  url: item.source_ref,
+  category: 'regional',
+  enabled: true,
+}))
+const watchlistTemplates = watchlist as WatchlistKeywordTemplate[]
+interface WatchlistKeywordTemplate {
   id: string
   label: WatchlistKeyword['label']
   anchor?: string
   terms: string[]
-}[]
+}
 
-export const buildRecentNewsEvents = (lanes: ReferenceLane[]): RiskEvent[] =>
-  eventSeeds.map(({ modes, scoreFactors, ...seed }) => {
-    const primary = anchors[seed.anchors[0]]
-    const scoreBreakdown = scoreFactors ? computeRiskScore(scoreFactors) : undefined
+const localized = (text: string) => ({ zh: text, en: text })
+const factor = (value: number, reason: string) => ({ value, rationale: localized(reason) })
+
+export const buildRecentNewsEvents = (
+  lanes: ReferenceLane[],
+  records = items,
+  getFactors: RiskFactorProvider = mockRiskFactors,
+): RiskEvent[] =>
+  records.map((item, index) => {
+    const { impact, event_date: date, source_ref: source } = item
+    const adverse = impact.direction === 'negative'
+    const { targets, primary, channel, avoidance, suggestions, modes, entityIds } = matchEvent(item)
+    const hazard = adverse ? { high: 90, medium: 65, low: 35 }[impact.severity] : 0
+    const scoreBreakdown = computeRiskScore({
+      H: factor(hazard, adverse ? '演示分值按负向影响程度取高 90、中 65、低 35。' : '正向或中性信息不计入危害。'),
+      ...getFactors(item.evidence_id),
+    })
+    const critical = severity(scoreBreakdown.score) === 'critical'
     return {
-      ...seed,
-      score: scoreBreakdown?.score ?? seed.score,
-      ...(scoreBreakdown ? { scoreBreakdown } : {}),
+      id: item.evidence_id,
+      evidenceIndex: index + 1,
+      mapped: primary?.lon != null && primary.lat != null,
+      direction: impact.direction,
+      title: localized(item.title),
+      summary: localized(item.summary),
+      date, channel, scoreBreakdown, score: scoreBreakdown.score,
+      region: primary?.region ?? undefined,
+      entityIds, suggestions: critical ? [] : suggestions, impact, transportModes: modes,
+      anchors: targets,
+      avoidance: critical ? [...avoidance, ...suggestions] : avoidance,
+      evidence: [{ headline: item.title, source, date, channel }],
       coordinates: primary?.lon != null && primary.lat != null ? [primary.lon, primary.lat] : [45, 22],
-      lanes: computeAnchorImpacts(lanes, seed.anchors, modes),
+      lanes: computeAnchorImpacts(lanes, targets, modes),
     }
   })
 

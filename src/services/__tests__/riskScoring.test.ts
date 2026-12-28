@@ -1,3 +1,5 @@
+import { evidence } from '../../generated/scenarioBundle.json'
+import { fixtureFiles } from './simulationFixture'
 import { describe, expect, it } from 'vitest'
 import { buildRecentNewsEvents } from '../newsSnapshotService'
 import { lanes } from '../scenarioCatalog'
@@ -47,26 +49,40 @@ describe('riskScoring', () => {
     expect(normalizeFactorRatio('E', 1.25)).toBe(1)
   })
 
+  it('reflects edited evidence directly and keeps positive information out of route disruptions', () => {
+    const item = fixtureFiles.evidence.items[0]
+    const [event] = buildRecentNewsEvents(lanes, [{
+      ...item, title: '新通行窗口', impact: { ...item.impact, direction: 'positive' },
+    }])
+    expect(event).toMatchObject({
+      id: item.evidence_id, date: item.event_date, title: { zh: '新通行窗口' },
+      score: 0, lanes: [], avoidance: [], anchors: [],
+      evidence: [{ headline: '新通行窗口', source: item.source_ref }],
+    })
+  })
+
+  it('uses repeatable mock multipliers and accepts replacement factors by evidence ID', () => {
+    const item = fixtureFiles.evidence.items[0]
+    const records = [{ ...item, evidence_id: 'EV_DUBAI_01', impact: { ...item.impact, severity: 'high' as const, direction: 'negative' as const } }]
+    const [event] = buildRecentNewsEvents([], records)
+    expect(event.score).toBe(Math.round(90 * 1.08 * 0.98 * 1.04))
+    const [replacement] = buildRecentNewsEvents([], records, id => {
+      expect(id).toBe('EV_DUBAI_01')
+      const { C_event, T, E } = event.scoreBreakdown!
+      return { C_event, T: { ...T, value: 0.5 }, E }
+    })
+    expect(replacement.score).toBe(Math.round(90 * 1.08 * 0.5 * 1.04))
+  })
+
   it('populates valid scoreBreakdown and rationales for every snapshot event', () => {
     const events = buildRecentNewsEvents(lanes)
-    expect(events.length).toBeGreaterThanOrEqual(5)
-
-    const expectedScores: Record<string, number> = {
-      'EVT-202612-01': 93,
-      'EVT-202612-02': 86,
-      'EVT-202612-03': 81,
-      'EVT-202612-04': 77,
-      'EVT-202612-05': 74,
-    }
-
+    expect(events.map(event => event.id)).toEqual(
+      evidence.items.map(item => item.evidence_id)
+    )
     for (const event of events) {
       expect(event.scoreBreakdown).toBeDefined()
       const bd = event.scoreBreakdown!
       expect(event.score).toBe(bd.score)
-      if (event.id in expectedScores) {
-        expect(event.score).toBe(expectedScores[event.id])
-      }
-
       for (const meta of RISK_SCORE_FACTORS) {
         const factor = bd[meta.key]
         expect(factor.value).toBeGreaterThanOrEqual(meta.min)

@@ -60,6 +60,7 @@ export interface RiskPropagationModel {
   lanes: PropagationLaneItem[]
   midNodes: PropagationNodeItem[]
   outcomes: PropagationOutcomeItem[]
+  eventToOutcome: PropagationLink[]
   eventToLane: PropagationLink[]
   laneToMid: PropagationLink[]
   midToOutcome: PropagationLink[]
@@ -100,7 +101,9 @@ export function buildRiskPropagation(
     id: event.id,
     event,
     tone: severity(event.score),
-    anchorNames: [...new Set([...event.avoidance, ...event.anchors])]
+    anchorNames: event.channel === 'market' || event.direction === 'positive'
+      ? (event.entityIds ?? []).map(id => ontology?.nodes.find(n => n.id === id)?.name[lang] ?? id)
+      : [...new Set([...event.avoidance, ...event.anchors])]
       .slice(0, 2)
       .map(id => anchors[id]?.name[lang] ?? id),
   }))
@@ -164,6 +167,7 @@ export function buildRiskPropagation(
       lanes,
       midNodes: [],
       outcomes: [],
+      eventToOutcome: [],
       eventToLane,
       laneToMid: [],
       midToOutcome: [],
@@ -338,7 +342,9 @@ export function buildRiskPropagation(
   const midToOutcomeSeen = new Set<string>()
   const outcomeById = new Map(exposedOutcomes.map(item => [item.id, item]))
 
+  const transport = networkExposure(ontology, selectedEvents.filter(event => event.channel !== 'market'))
   for (const mid of midNodes) {
+    if (!transport.affected.has(mid.id)) continue
     const visited = new Set<string>([mid.id])
     const queue = [mid.id]
     while (queue.length > 0) {
@@ -346,7 +352,7 @@ export function buildRiskPropagation(
       const neighbors = forwardAdj.get(current)
       if (!neighbors) continue
       for (const next of neighbors) {
-        if (visited.has(next)) continue
+        if (visited.has(next) || !transport.affected.has(next)) continue
         visited.add(next)
         const outcome = outcomeById.get(next)
         if (outcome) {
@@ -400,6 +406,11 @@ export function buildRiskPropagation(
     lanes,
     midNodes,
     outcomes: exposedOutcomes,
+    eventToOutcome: selectedEvents.filter(event => event.channel === 'market').flatMap(event => {
+      const demand = networkExposure(ontology, [event])
+      return exposedOutcomes.filter(item => demand.affected.has(item.id))
+        .map(item => ({ from: event.id, to: item.id, tone: severity(event.score) }))
+    }),
     eventToLane,
     laneToMid,
     midToOutcome,
@@ -421,6 +432,7 @@ export function traceConnectedChain(
   lanes: Set<string>
   mids: Set<string>
   outcomes: Set<string>
+  eventToOutcome: Set<string>
   eventToLane: Set<string>
   laneToMid: Set<string>
   midToOutcome: Set<string>
@@ -519,5 +531,57 @@ export function traceConnectedChain(
     }
   }
 
-  return { events, lanes, mids, outcomes, eventToLane, laneToMid, midToOutcome }
+  const eventToOutcome = new Set<string>()
+  for (const link of model.eventToOutcome) {
+    if ((focus.column === 'event' && link.from === focus.id) ||
+        (focus.column === 'outcome' && link.to === focus.id)) {
+      events.add(link.from)
+      outcomes.add(link.to)
+      eventToOutcome.add(linkKey(link))
+    }
+  }
+  return { events, lanes, mids, outcomes, eventToOutcome, eventToLane, laneToMid, midToOutcome }
+}
+
+// The model already orders routes by exposure and outcomes by inventory risk.
+// Treat four as a target, allowing extra nodes to keep paths connected.
+export function keyPropagation(model: RiskPropagationModel) {
+  const { events, lanes, midNodes, outcomes, laneToMid, midToOutcome } = model
+  const preview = <T,>(items: T[]) => items.length <= 5 ? items : items.slice(0, 4)
+  const laneIds = new Set(preview(lanes).map(item => item.id))
+  for (const event of events) {
+    const routes = lanes.filter(lane => lane.eventIds.includes(event.id))
+    if (routes.length && !routes.some(route => laneIds.has(route.id))) laneIds.add(routes[0].id)
+  }
+
+  const midIds = new Set<string>()
+  const outcomeIds = new Set(model.eventToOutcome.map(link => link.to))
+  const upstream = (mid: string) => lanes.filter(lane =>
+    laneToMid.some(link => link.from === lane.id && link.to === mid))
+  const reaches = (mid: string, target: string) =>
+    midToOutcome.some(link => link.from === mid && link.to === target)
+  for (const outcome of preview(outcomes)) {
+    const parents = midNodes.filter(mid => reaches(mid.id, outcome.id))
+    const parent = parents.find(mid => upstream(mid.id).some(lane => laneIds.has(lane.id)))
+      ?? parents.find(mid => upstream(mid.id).length)
+    if (!parent) continue
+    const routes = upstream(parent.id)
+    if (!routes.some(route => laneIds.has(route.id))) laneIds.add(routes[0].id)
+    midIds.add(parent.id)
+    outcomeIds.add(outcome.id)
+  }
+  const visibleLanes = lanes.filter(lane => laneIds.has(lane.id))
+  for (const lane of visibleLanes) {
+    const children = midNodes.filter(mid => laneToMid.some(link => link.from === lane.id && link.to === mid.id))
+    if (children.some(mid => midIds.has(mid.id))) continue
+    const target = outcomes.find(item => children.some(mid => reaches(mid.id, item.id)))
+    const child = target ? children.find(mid => reaches(mid.id, target.id)) : children[0]
+    if (child) midIds.add(child.id)
+    if (target) outcomeIds.add(target.id)
+  }
+  return {
+    events, lanes: visibleLanes,
+    midNodes: midNodes.filter(mid => midIds.has(mid.id)),
+    outcomes: outcomes.filter(item => outcomeIds.has(item.id)),
+  }
 }

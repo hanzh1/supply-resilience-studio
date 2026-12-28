@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { buildLaneGeometries } from './build-lane-geometries.mjs';
 import { loadStudioConfig } from '../server/config.mjs';
 import { readBusinessFile, readMirofishInputs } from './read-data.mjs';
-import { mirofishFiles } from '../src/contracts/mirofishDataset.mjs';
+import { mirofishFiles, projectEventGraph } from '../src/contracts/mirofishDataset.mjs';
 
 const studio = fileURLToPath(new URL('..', import.meta.url));
 const modeIndex = process.argv.indexOf('--mode');
@@ -20,7 +20,7 @@ const official = join(data, 'official');
 const anchorBytes = readFileSync(join(official, 'anchors.json'));
 const regionBytes = readFileSync(join(official, 'regions.json'));
 const countries = readFileSync(join(official, 'countries.geojson'));
-const { sites, lanes, customAnchors, news, sources, scenario } = Object.fromEntries(
+const { sites, lanes, customAnchors, watchlist, sources, scenario } = Object.fromEntries(
   Object.entries(inputs).map(([role, path]) => [role, readBusinessFile(role, path)])
 );
 const laneRevision = createHash('sha256')
@@ -29,7 +29,8 @@ const laneRevision = createHash('sha256')
 const localized = (name, id) => ({ zh: name?.zh || name?.en || id, en: name?.en || name?.zh || id });
 
 const mirofish = readMirofishInputs(mirofishDir);
-const scenarioBundle = JSON.stringify({ scenario: { avoidanceIds: scenario.avoidanceIds, topLanes: scenario.topLanes, strategies: scenario.strategies }, news, sources });
+const eventGraph = projectEventGraph(mirofish.graph.graph);
+const scenarioBundle = JSON.stringify({ scenario: { avoidanceIds: scenario.avoidanceIds, topLanes: scenario.topLanes, strategies: scenario.strategies }, evidence: mirofish.evidence, eventGraph, watchlist, sources });
 console.log('Studio data sources:', selected);
 
 const hash = createHash('sha256');

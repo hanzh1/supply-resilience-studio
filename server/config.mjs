@@ -54,7 +54,7 @@ export function loadStudioConfig(root, mode = 'development') {
       lanes: join(catalog, 'lanes.json'),
       sites: join(catalog, 'sites.json'),
       customAnchors: join(catalog, 'custom-anchors.json'),
-      news: join(risk, 'recent-news.json'),
+      watchlist: join(risk, 'watchlist.json'),
       sources: join(risk, 'newsSources.json'),
       scenario: join(data, sources.scenario, 'scenario.json'),
     },

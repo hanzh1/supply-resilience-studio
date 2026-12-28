@@ -1,12 +1,13 @@
 import { activeBranch, formatDelay, simulationTracks } from '../../services/simulationContext'
 import { usePopover } from '../../hooks/usePopover'
-import { CompactEventCard, iconByChannel } from './CompactEventCard'
+import { CompactEventCard, iconByChannel, type EventPanel } from './CompactEventCard'
 import { useRiskSelection } from '../../hooks/useRiskSelection'
-import { useMemo, useState, type FormEvent } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import {
   ArrowRight,
   Calculator,
   ChevronDown,
+  ChevronUp,
   ChevronRight,
   Globe2,
   Hash,
@@ -56,6 +57,7 @@ const hubOffsets: Partial<Record<typeof extraMapHubs[number], [number, number]>>
 export function RiskIntelligenceView({
   state,
   toggleEvent,
+  toggleAvoid,
   goNext,
   openLane,
   setSources,
@@ -63,6 +65,7 @@ export function RiskIntelligenceView({
   openAtlas,
 }: {
   state: AppState
+  toggleAvoid: (id: string) => void
   toggleEvent: (id: string) => void
   goNext: () => void
   openLane: (laneId: string, mode?: RouteMode) => void
@@ -91,12 +94,12 @@ export function RiskIntelligenceView({
   const [query, setQuery] = useState('')
   const [keywordInput, setKeywordInput] = useState('')
   const [activeKeyword, setActiveKeyword] = useState<string | null>(null)
-  const [keywordFilterOnly, setKeywordFilterOnly] = useState(true)
+  const [keywordFilterOnly, setKeywordFilterOnly] = useState(false)
   const [hovered, setHovered] = useState<string | null>(null)
   const [hoveredLane, setHoveredLane] = useState<string | null>(null)
   const [selectedLaneId, setSelectedLaneId] = useState<string | null>(null)
   const [selectedRoute, setSelectedRoute] = useState<string | null>(null)
-  const [expanded, setExpanded] = useState<string[]>([])
+  const [expanded, setExpanded] = useState<Partial<Record<string, EventPanel>>>({})
   const [scoreModelOpen, setScoreModelOpen] = useState(false)
 
   const latestDate = timelineDates[timelineDates.length - 1] ?? feedWindow.end
@@ -122,6 +125,32 @@ export function RiskIntelligenceView({
   const filtered = useMemo(() => scopedEvents.filter(event =>
     channel === 'all' || event.channel === channel || (channel === 'maritime' && event.channel === 'policy'),
   ), [scopedEvents, channel])
+
+  const listRef = useRef<HTMLDivElement>(null)
+  const [remaining, setRemaining] = useState<number | null>(null)
+  useLayoutEffect(() => {
+    const list = listRef.current
+    if (!list) return
+    const cards = Array.from(list.querySelectorAll('.rail-event-card'))
+    const measure = () => {
+      // Include the footer height when checking whether the list would fit without it.
+      const footerHeight = list.parentElement?.querySelector('.rail-event-more')?.clientHeight ?? 0
+      const overflow = list.scrollHeight - list.clientHeight
+      if (overflow <= footerHeight + 1) return setRemaining(null)
+      const bottom = list.getBoundingClientRect().bottom
+      const below = cards.filter(card => card.getBoundingClientRect().top >= bottom - 60)
+      setRemaining(overflow - list.scrollTop <= 1 ? 0 : below.length || -1)
+    }
+    const observer = new ResizeObserver(measure)
+    observer.observe(list)
+    cards.forEach(card => observer.observe(card))
+    list.addEventListener('scroll', measure)
+    measure()
+    return () => {
+      observer.disconnect()
+      list.removeEventListener('scroll', measure)
+    }
+  }, [filtered])
 
   const signals = useMemo(() => deriveSignals(events), [events])
   const enabledSources = useMemo(
@@ -220,6 +249,7 @@ export function RiskIntelligenceView({
       .filter(id => id !== avoidanceIds[3])
       .filter(id => !filtered.some(event => {
         const anchor = anchors[id]
+        if (event.mapped === false) return false
         return event.anchors[0] === id || (
           anchor.lon !== null && anchor.lat !== null &&
           Math.hypot(event.coordinates[0] - anchor.lon, event.coordinates[1] - anchor.lat) < 2
@@ -250,7 +280,7 @@ export function RiskIntelligenceView({
         offset: hubOffsets[id],
       }
     }),
-    ...filtered.map((event): MapOverlay => {
+    ...filtered.filter(event => event.mapped !== false).map((event): MapOverlay => {
       const index = events.indexOf(event)
       const selected = selectedEventIds.includes(event.id)
       const baseShort = event.shortLabel?.[language] ?? anchors[event.anchors[0]]?.name[language] ?? event.id
@@ -327,7 +357,8 @@ export function RiskIntelligenceView({
       })),
   ]
 
-  const toggleExpanded = (id: string) => setExpanded(list => list.includes(id) ? list.filter(item => item !== id) : [...list, id])
+  const toggleExpanded = (id: string, panel: EventPanel) =>
+    setExpanded(current => ({ ...current, [id]: current[id] === panel ? undefined : panel }))
 
   const addKeyword = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -473,7 +504,7 @@ export function RiskIntelligenceView({
               <button className="text-button" onClick={clearFilters}>{zh ? '清除筛选' : 'Clear filters'}</button>
             </div>
           )}
-          <div className="rail-event-list">
+          <div className="rail-event-list" ref={listRef}>
             {filtered.length ? (
               filtered.map(event => (
                 <CompactEventCard
@@ -482,9 +513,11 @@ export function RiskIntelligenceView({
                   lanes={state.lanes}
                   language={language}
                   checked={selectedEventIds.includes(event.id)}
+                  avoided={state.avoidedAnchors}
+                  toggleAvoid={toggleAvoid}
                   toggle={() => toggleEvent(event.id)}
-                  expanded={expanded.includes(event.id)}
-                  expand={() => toggleExpanded(event.id)}
+                  expanded={expanded[event.id]}
+                  expand={panel => toggleExpanded(event.id, panel)}
                   onHover={setHovered}
                   onOpenModel={() => setScoreModelOpen(true)}
                 />
@@ -493,6 +526,26 @@ export function RiskIntelligenceView({
               hiddenCount > 0 && <div className="empty">{t('noEvents')}</div>
             )}
           </div>
+          {remaining !== null && (
+            <button
+              type="button"
+              className="rail-event-more"
+              onClick={() => {
+                const list = listRef.current
+                if (!list) return
+                list.scrollTo({
+                  top: remaining === 0 ? 0 : list.scrollTop + Math.max(1, list.clientHeight - 64),
+                  behavior: 'smooth',
+                })
+              }}
+            >
+              <span>{zh ? `共 ${filtered.length} 条事件` : `${filtered.length} events`}</span>
+              {remaining === 0 ? (zh ? '回到顶部' : 'Back to top')
+                : remaining > 0 ? (zh ? `下方还有 ${remaining} 条事件` : `${remaining} more below`)
+                : (zh ? '继续向下查看' : 'Scroll down')}
+              {remaining === 0 ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+            </button>
+          )}
         </aside>
 
         {/* Risk map */}
@@ -661,6 +714,7 @@ export function RiskIntelligenceView({
       </div>
 
       <RiskPropagationFlow
+        key={JSON.stringify(selectedEventIds)}
         state={state}
         hoveredEventId={hovered}
         hoveredLaneId={hoveredLane}
@@ -697,7 +751,7 @@ export function RiskIntelligenceView({
                         type="button"
                         className="text-button"
                         onClick={() => {
-                          setExpanded(list => list.includes(signal.eventId) ? list : [...list, signal.eventId])
+                          setExpanded(current => ({ ...current, [signal.eventId]: 'evidence' }))
                           setSignalsOpen(false)
                         }}
                       >

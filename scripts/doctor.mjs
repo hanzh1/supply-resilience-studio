@@ -26,7 +26,7 @@ console.log(`Studio · ${mode} · configured inputs (before build)`)
 for (const [key, path] of Object.entries(files)) {
   await check(key, () => {
     const value = readBusinessFile(key, path)
-    const count = key === 'news' ? value.events.length : value.length
+    const count = value.length
     return relative(root, path) + (count == null ? '' : ` · ${count}`)
   })
 }

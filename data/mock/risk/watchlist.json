@@ -1,0 +1,110 @@
+[
+  {
+    "id": "hormuz",
+    "label": {
+      "zh": "霍尔木兹海峡",
+      "en": "Strait of Hormuz"
+    },
+    "anchor": "chokepoint:strait-of-hormuz",
+    "terms": [
+      "hormuz",
+      "霍尔木兹"
+    ]
+  },
+  {
+    "id": "redsea",
+    "label": {
+      "zh": "红海与曼德海峡",
+      "en": "Red Sea & Bab-el-Mandeb"
+    },
+    "anchor": "chokepoint:bab-el-mandeb",
+    "terms": [
+      "red sea",
+      "bab-el-mandeb",
+      "红海",
+      "曼德"
+    ]
+  },
+  {
+    "id": "suez",
+    "label": {
+      "zh": "苏伊士运河",
+      "en": "Suez Canal"
+    },
+    "anchor": "chokepoint:suez-canal",
+    "terms": [
+      "suez",
+      "苏伊士"
+    ]
+  },
+  {
+    "id": "jebel",
+    "label": {
+      "zh": "杰贝阿里 / 迪拜",
+      "en": "Jebel Ali & Dubai"
+    },
+    "anchor": "port:AEJEA",
+    "terms": [
+      "jebel",
+      "dubai",
+      "杰贝阿里",
+      "迪拜"
+    ]
+  },
+  {
+    "id": "jeddah",
+    "label": {
+      "zh": "吉达 / 利雅得",
+      "en": "Jeddah & Riyadh"
+    },
+    "anchor": "port:SAJED",
+    "terms": [
+      "jeddah",
+      "riyadh",
+      "吉达",
+      "利雅得"
+    ]
+  },
+  {
+    "id": "durban",
+    "label": {
+      "zh": "德班港 / 好望角",
+      "en": "Durban & Cape"
+    },
+    "anchor": "port:ZADUR",
+    "terms": [
+      "durban",
+      "cape",
+      "德班",
+      "好望角"
+    ]
+  },
+  {
+    "id": "airfreight",
+    "label": {
+      "zh": "中东空域与空运",
+      "en": "ME FIR & Air Cargo"
+    },
+    "anchor": "airspace:middle-east",
+    "terms": [
+      "fir",
+      "airfreight",
+      "空域",
+      "全货机"
+    ]
+  },
+  {
+    "id": "eastafrica",
+    "label": {
+      "zh": "东非与塞拉莱",
+      "en": "East Africa & Salalah"
+    },
+    "anchor": "port:OMSLL",
+    "terms": [
+      "salalah",
+      "east africa",
+      "塞拉莱",
+      "东非"
+    ]
+  }
+]

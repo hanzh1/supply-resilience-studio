@@ -31,7 +31,7 @@ export function deriveTimelineDates(window: RiskFeedWindow): string[] {
     return [window.end || window.start].filter(Boolean)
   }
   const dates: string[] = []
-  const cursor = new Date(start)
+  const cursor = new Date(Math.max(start.getTime(), end.getTime() - 30 * 86400000))
   while (cursor <= end && dates.length < 31) {
     dates.push(cursor.toISOString().slice(0, 10))
     cursor.setUTCDate(cursor.getUTCDate() + 1)

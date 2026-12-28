@@ -53,7 +53,10 @@ it('fails on invalid JSON even for an optional file', () => {
 it('validates graph and evidence references', () => {
   write('snapshot.json', { ...snapshot, profiles: [{ node_id: 'a', evidence_refs: ['missing'] }] })
   expect(() => readMirofishInputs(dir)).toThrow(/missing node: a/)
-  write('graph.json', { graph: { nodes: [{ id: 'a' }], edges: [] }, ontology: {} })
+  write('graph.json', {
+    graph: { nodes: [{ id: 'a' }], edges: [] }, ontology: {},
+    profile_evidence_package: { items: [{ evidence_id: 'missing' }] },
+  })
   expect(() => readMirofishInputs(dir)).toThrow(/missing evidence: missing/)
 })
 

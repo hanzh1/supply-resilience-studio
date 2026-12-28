@@ -132,11 +132,21 @@ export default function App() {
   const { run, updatePersona, updateScenarioBrief, isManualRun } = useSimulation(state, setState)
 
   const setEventIds = (ids: string[]) => {
-    const before = deriveRiskSelection(state.events, state.selectedEventIds).avoidance
+    const previous = deriveRiskSelection(state.events, state.selectedEventIds)
+    const before = previous.avoidance
+    const removedSuggestions = previous.selectedEvents
+      .filter(event => !ids.includes(event.id))
+      .flatMap(event => event.suggestions ?? [])
+    const retainedSuggestions = state.events
+      .filter(event => ids.includes(event.id))
+      .flatMap(event => event.suggestions ?? [])
     const { avoidance: after, laneIds: affected } = deriveRiskSelection(state.events, ids)
     const nextAvoided = [
       ...new Set([
-        ...state.avoidedAnchors.filter((id) => !before.includes(id) || after.includes(id)),
+        ...state.avoidedAnchors.filter((id) =>
+          after.includes(id) || retainedSuggestions.includes(id) ||
+          (!before.includes(id) && !removedSuggestions.includes(id)),
+        ),
         ...after.filter((id) => !before.includes(id)),
       ]),
     ]
@@ -334,6 +344,7 @@ export default function App() {
           <RiskIntelligenceView
             state={state}
             toggleEvent={toggleEvent}
+            toggleAvoid={toggleAvoid}
             openAtlas={openAtlas}
             goNext={() => go(2)}
             openLane={openAffectedLane}
