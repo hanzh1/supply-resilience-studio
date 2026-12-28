@@ -2,13 +2,12 @@ import { activeBranch, formatDelay, simulationTracks } from '../../services/simu
 import { usePopover } from '../../hooks/usePopover'
 import { CompactEventCard, iconByChannel, type EventPanel } from './CompactEventCard'
 import { useRiskSelection } from '../../hooks/useRiskSelection'
-import { useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react'
+import { useMemo, useState, type FormEvent } from 'react'
 import {
   ArrowRight,
   Calculator,
   ChevronDown,
   ChevronUp,
-  ChevronRight,
   Globe2,
   Hash,
   Layers,
@@ -35,7 +34,7 @@ import { modeTitle } from '../../map/mode-labels'
 import { layerName, useGraphLayers } from '../atlas/graphLayers'
 import type { GraphLayer, RouteMode } from '../../map/types'
 import { RiskPropagationFlow } from './RiskPropagationFlow'
-import { MathFormula, RiskScoreModelModal, ScoreTierLegend } from './RiskScoreBreakdown'
+import { MathFormula, RiskScoreModelModal } from './RiskScoreBreakdown'
 import { RISK_SCORE_FACTORS, formatFactorValue } from '../../services/riskScoring'
 
 const categories: SourceCategory[] = ['world', 'regional', 'trade', 'shipping', 'official', 'weather', 'market']
@@ -101,6 +100,11 @@ export function RiskIntelligenceView({
   const [lanesExpanded, setLanesExpanded] = useState(false)
   const [routeModeFilter, setRouteModeFilter] = useState<'all' | RouteMode>('all')
   const [expanded, setExpanded] = useState<Partial<Record<string, EventPanel>>>({})
+  const [compactList, setCompactList] = useState(true)
+  const [openDetails, setOpenDetails] = useState<Record<string, boolean>>({})
+  const [eventQuery, setEventQuery] = useState('')
+  const [selectedOnly, setSelectedOnly] = useState(false)
+  const [highOnly, setHighOnly] = useState(false)
   const [scoreModelOpen, setScoreModelOpen] = useState(false)
 
   const periodDays = periods.find(item => item.id === period)!.days
@@ -118,35 +122,31 @@ export function RiskIntelligenceView({
     )
     return { enabledKeywords, keyword, isKeywordNarrowed, scopedEvents }
   }, [watchlist, activeKeyword, keywordFilterOnly, periodEvents])
-  const filtered = useMemo(() => scopedEvents.filter(event =>
-    channel === 'all' || event.channel === channel || (channel === 'maritime' && event.channel === 'policy'),
-  ), [scopedEvents, channel])
-
-  const listRef = useRef<HTMLDivElement>(null)
-  const [remaining, setRemaining] = useState<number | null>(null)
-  useLayoutEffect(() => {
-    const list = listRef.current
-    if (!list) return
-    const cards = Array.from(list.querySelectorAll('.rail-event-card'))
-    const measure = () => {
-      // Include the footer height when checking whether the list would fit without it.
-      const footerHeight = list.parentElement?.querySelector('.rail-event-more')?.clientHeight ?? 0
-      const overflow = list.scrollHeight - list.clientHeight
-      if (overflow <= footerHeight + 1) return setRemaining(null)
-      const bottom = list.getBoundingClientRect().bottom
-      const below = cards.filter(card => card.getBoundingClientRect().top >= bottom - 60)
-      setRemaining(overflow - list.scrollTop <= 1 ? 0 : below.length || -1)
-    }
-    const observer = new ResizeObserver(measure)
-    observer.observe(list)
-    cards.forEach(card => observer.observe(card))
-    list.addEventListener('scroll', measure)
-    measure()
-    return () => {
-      observer.disconnect()
-      list.removeEventListener('scroll', measure)
-    }
-  }, [filtered])
+  const filtered = useMemo(() => {
+    const q = eventQuery.trim().toLowerCase()
+    return scopedEvents.filter(event => {
+      if (channel !== 'all' && event.channel !== channel && !(channel === 'maritime' && event.channel === 'policy')) {
+        return false
+      }
+      if (selectedOnly && !selectedEventIds.includes(event.id)) {
+        return false
+      }
+      if (highOnly && (event.direction === 'positive' || (severity(event.score) !== 'critical' && severity(event.score) !== 'high'))) {
+        return false
+      }
+      if (q) {
+        const matchesText =
+          event.id.toLowerCase().includes(q) ||
+          event.title.zh.toLowerCase().includes(q) ||
+          event.title.en.toLowerCase().includes(q) ||
+          event.summary.zh.toLowerCase().includes(q) ||
+          event.summary.en.toLowerCase().includes(q) ||
+          event.lanes.some(item => laneLabel(item.id, language, state.lanes).toLowerCase().includes(q))
+        if (!matchesText) return false
+      }
+      return true
+    })
+  }, [scopedEvents, channel, selectedOnly, highOnly, selectedEventIds, eventQuery, language, state.lanes])
 
   const signals = useMemo(() => deriveSignals(events), [events])
   const enabledSources = useMemo(
@@ -169,6 +169,9 @@ export function RiskIntelligenceView({
     setPeriod('all')
     setActiveKeyword(null)
     setKeywordFilterOnly(false)
+    setEventQuery('')
+    setSelectedOnly(false)
+    setHighOnly(false)
   }
   // A lane can have multiple primary routes in each catalog mode.
   const laneIdsByMode = useMemo(() => {
@@ -461,7 +464,28 @@ export function RiskIntelligenceView({
             <div className="rail-title">
               <ListFilter size={15} />
               <h2>{t('eventTab')}</h2>
-              <Badge tone="plain">{zh ? `显示 ${filtered.length} 条` : `${filtered.length} shown`}</Badge>
+              <Badge tone="plain">{zh ? `${filtered.length} 条` : filtered.length}</Badge>
+              <div className="rail-title-actions">
+                <button
+                  type="button"
+                  className="rail-head-btn"
+                  aria-haspopup="dialog"
+                  onClick={() => setScoreModelOpen(true)}
+                  title={zh ? '事件评分说明与公式' : 'Event scoring & formula'}
+                >
+                  <Calculator size={13} />
+                  {zh ? '评分' : 'Score'}
+                </button>
+                <button
+                  type="button"
+                  className={`rail-head-btn ${!compactList ? 'active' : ''}`}
+                  aria-pressed={!compactList}
+                  onClick={() => setCompactList(v => !v)}
+                  title={compactList ? (zh ? '切换为完整卡片视图' : 'Switch to detailed cards') : (zh ? '切换为紧凑列表视图' : 'Switch to compact list')}
+                >
+                  {compactList ? (zh ? '详览' : 'Detail') : (zh ? '紧凑' : 'Compact')}
+                </button>
+              </div>
             </div>
             <div className="rail-tools" aria-label={zh ? '信号与订阅' : 'Signals and subscriptions'}>
               <button type="button" className={isKeywordNarrowed ? 'active' : ''} onClick={() => setWatchlistOpen(true)}>
@@ -474,13 +498,44 @@ export function RiskIntelligenceView({
                 <Settings2 size={13} />{t('sources')}<span>{enabledSources.size}</span>
               </button>
             </div>
-            <button type="button" className="rail-score-guide" aria-haspopup="dialog" onClick={() => setScoreModelOpen(true)}>
-              <span className="rail-score-heading">
-                <Calculator size={16} />
-                <strong>{zh ? '事件评分说明' : 'Event scoring'}</strong>
-                {zh ? '查看公式' : 'Formula'}<ChevronRight size={15} />
-              </span>
-              <ScoreTierLegend language={language} />
+          </div>
+
+          <div className="rail-search-row">
+            <div className="rail-search-box">
+              <Search size={13} />
+              <input
+                type="search"
+                value={eventQuery}
+                onChange={e => setEventQuery(e.target.value)}
+                placeholder={zh ? '搜索事件标题、摘要或线路…' : 'Search events or lanes…'}
+                aria-label={zh ? '搜索风险事件' : 'Search risk events'}
+              />
+              {eventQuery && (
+                <button
+                  type="button"
+                  className="rail-search-clear"
+                  onClick={() => setEventQuery('')}
+                  aria-label={zh ? '清除搜索' : 'Clear search'}
+                >
+                  <X size={12} />
+                </button>
+              )}
+            </div>
+            <button
+              type="button"
+              className={`chip rail-quick-chip ${selectedOnly ? 'active' : ''}`}
+              aria-pressed={selectedOnly}
+              onClick={() => setSelectedOnly(v => !v)}
+            >
+              {zh ? '已选' : 'Sel'}
+            </button>
+            <button
+              type="button"
+              className={`chip rail-quick-chip ${highOnly ? 'active' : ''}`}
+              aria-pressed={highOnly}
+              onClick={() => setHighOnly(v => !v)}
+            >
+              {zh ? '高危+' : 'High+'}
             </button>
           </div>
 
@@ -539,7 +594,7 @@ export function RiskIntelligenceView({
               <button className="text-button" onClick={clearFilters}>{zh ? '清除筛选' : 'Clear filters'}</button>
             </div>
           )}
-          <div className="rail-event-list" ref={listRef}>
+          <div className="rail-event-list">
             {filtered.length ? (
               filtered.map(event => (
                 <CompactEventCard
@@ -555,32 +610,15 @@ export function RiskIntelligenceView({
                   expand={panel => toggleExpanded(event.id, panel)}
                   onHover={setHovered}
                   onOpenModel={() => setScoreModelOpen(true)}
+                  compact={compactList}
+                  detailsOpen={Boolean(openDetails[event.id])}
+                  onToggleDetails={() => setOpenDetails(current => ({ ...current, [event.id]: !current[event.id] }))}
                 />
               ))
             ) : (
               hiddenCount > 0 && <div className="empty">{t('noEvents')}</div>
             )}
           </div>
-          {remaining !== null && (
-            <button
-              type="button"
-              className="rail-event-more"
-              onClick={() => {
-                const list = listRef.current
-                if (!list) return
-                list.scrollTo({
-                  top: remaining === 0 ? 0 : list.scrollTop + Math.max(1, list.clientHeight - 64),
-                  behavior: 'smooth',
-                })
-              }}
-            >
-              <span>{zh ? `共 ${filtered.length} 条事件` : `${filtered.length} events`}</span>
-              {remaining === 0 ? (zh ? '回到顶部' : 'Back to top')
-                : remaining > 0 ? (zh ? `下方还有 ${remaining} 条事件` : `${remaining} more below`)
-                : (zh ? '继续向下查看' : 'Scroll down')}
-              {remaining === 0 ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
-            </button>
-          )}
         </aside>
 
         {/* Risk map */}
