@@ -14,7 +14,8 @@ const empty: never[] = []
 type LineLayers = Partial<Record<'sea'|'air'|'land'|'road',GraphLink[]>>
 interface Props {
   language: Language
-  height?: number
+  height?: number | string
+  responsiveFit?: boolean
   className?: string
   routes?: MapRoute[]
   markers?: MapOverlay[]
@@ -67,7 +68,7 @@ function MapNodeDetails({node,kind,language}:{node:GraphNode;kind?:MapMarker['ki
 }
 
 export function MultimodalMapCanvas({
-  language, height=400, className='', routes=empty, markers=empty, links, nodes=empty, spaces=empty, fir=empty, showSpaces=false,
+  language, height=400, responsiveFit=false, className='', routes=empty, markers=empty, links, nodes=empty, spaces=empty, fir=empty, showSpaces=false,
   avoid=empty, selectedRoute, popupRoute, onPopupClose, selectedNode, hoveredId, focus, fitPoints, fitKey, children, onHit, onHover, renderPopup,
 }:Props) {
   const zh = language === 'zh'
@@ -139,13 +140,16 @@ export function MultimodalMapCanvas({
     setZoom(scale)
     invalidate()
   },[invalidate,nodes.length])
+  // A new view object after a manual pan or zoom disables automatic fitting.
+  const fittedView = useRef<MapView | undefined>(undefined)
   const refit = useRef<()=>void>(()=>{})
   refit.current = () => {
     const {width,height} = dimensions.current
     if (!width || !height) return
     const points = fitPoints ?? (routes.length ? routes.flatMap(route=>route.legs.flatMap(leg=>leg.geometry ?? [])) : markers.map(marker=>marker.point))
     const fitted = fitRoutesToView(points,width,height)
-    setView(fitted.zoom <= defaultView.zoom ? {...fitted,centerMx:defaultView.centerMx} : fitted)
+    setView(!responsiveFit && fitted.zoom <= defaultView.zoom ? {...fitted,centerMx:defaultView.centerMx} : fitted)
+    fittedView.current = responsiveFit ? view.current : undefined
   }
   useEffect(()=>{
     const element = canvas.current!
@@ -170,7 +174,7 @@ export function MultimodalMapCanvas({
         element.width = nextWidth
         element.height = nextHeight
       }
-      if (initial) {
+      if (initial || (bufferChanged && fittedView.current === view.current)) {
         refit.current()
         invalidate()
       } else if (bufferChanged || resuming) {

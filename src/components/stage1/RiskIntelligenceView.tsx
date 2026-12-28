@@ -38,8 +38,8 @@ import { RISK_SCORE_FACTORS, formatFactorValue } from '../../services/riskScorin
 
 const categories: SourceCategory[] = ['world', 'regional', 'trade', 'shipping', 'official', 'weather', 'market']
 const periods = [{ id: '24h', days: 1 }, { id: '3d', days: 3 }, { id: '7d', days: 8 }, { id: 'all', days: Infinity }] as const
-const riskMapExtent: Coordinates[] = [[16, -28], [120, 41]]
-const markerOffsets: [number, number][] = [[23, -14], [-14, 20], [-11, -21], [30, 17], [-15, 2], [-19, -8]]
+const riskMapExtent: Coordinates[] = [[-12, -29], [118, 36]]
+const markerOffsets: [number, number][] = [[34, -8], [-14, 20], [-11, -21], [30, 17], [-15, 2], [-19, -8]]
 const extraMapHubs = ['city:CNGGZ', 'city:CNSNZ', 'city:HKHKG', 'city:AEDXB', 'city:SARUH', 'city:EGCAI', 'city:KWKWI', 'city:QADOH', 'city:OMMCT', 'city:BHAMH'] as const
 const hubOffsets: Partial<Record<typeof extraMapHubs[number], [number, number]>> = {
   'city:CNGGZ': [-36, -12],
@@ -367,7 +367,6 @@ export function RiskIntelligenceView({
       <div className="page-heading stage-one-heading">
         <div className="risk-heading-title">
           <h1>{zh ? '中东非供应链风险' : 'MEA supply chain risk'}</h1>
-          <span className="muted">{zh ? '事件回放' : 'Replay'} · {feedWindow.start} — {feedWindow.end}</span>
         </div>
         <div className="stage-one-utilities">
           <div className="risk-settings" ref={settings.container}>
@@ -579,7 +578,8 @@ export function RiskIntelligenceView({
               language={language}
               routes={routes}
               markers={markers}
-              height={340}
+              height="clamp(380px, 46vh, 500px)"
+              responsiveFit
               fitPoints={selectedGeometry?.length ? selectedGeometry : riskMapExtent}
               fitKey={selectedRoute ?? selectedLaneId ?? 'risk-context'}
               hoveredId={hovered}
