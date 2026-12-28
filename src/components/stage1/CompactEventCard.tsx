@@ -59,7 +59,6 @@ export function CompactEventCard({
   const zh = language === 'zh'
   const Icon = iconByChannel[event.channel]
   const eventTime = event.date.slice(0, 16).replace('T', ' ')
-  const shortTime = event.date.slice(5, 16).replace('T', ' ')
   const scoreTone = event.direction === 'positive' ? 'good' : severity(event.score)
   const laneCount = uniqueLanes(event.lanes).length
   const distinct = event.lanes.filter((item, index, list) => list.findIndex(entry => entry.id === item.id) === index)
@@ -133,7 +132,7 @@ export function CompactEventCard({
               {zh ? '线' : 'L'}
             </span>
             <time className="code muted" dateTime={event.date} title={`${eventTime} UTC`}>
-              {shortTime}
+              {eventTime}
             </time>
             <button
               type="button"

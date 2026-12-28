@@ -87,7 +87,7 @@ export function RiskIntelligenceView({
   const [channel, setChannel] = useState<'all' | Channel>('all')
   const [signalsOpen, setSignalsOpen] = useState(false)
   const [watchlistOpen, setWatchlistOpen] = useState(false)
-  const [period, setPeriod] = useState<typeof periods[number]['id']>('7d')
+  const [period, setPeriod] = useState<typeof periods[number]['id']>('all')
   const [sourceOpen, setSourceOpen] = useState(false)
   const [sourceCategory, setSourceCategory] = useState<'all' | SourceCategory>('all')
   const [query, setQuery] = useState('')
