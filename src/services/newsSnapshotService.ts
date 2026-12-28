@@ -87,6 +87,7 @@ export const buildRecentNewsEvents = (
       region: primary?.region ?? undefined,
       entityIds, suggestions: critical ? [] : suggestions, impact, transportModes: modes,
       anchors: targets,
+      primaryAnchor: primary?.id,
       avoidance: critical ? [...avoidance, ...suggestions] : avoidance,
       evidence: [{ headline: item.title, source, date, channel }],
       coordinates: primary?.lon != null && primary.lat != null ? [primary.lon, primary.lat] : [45, 22],

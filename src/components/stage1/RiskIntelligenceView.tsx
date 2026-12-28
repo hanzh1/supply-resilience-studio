@@ -22,6 +22,7 @@ import {
 } from 'lucide-react'
 import { anchors, avoidanceIds, channels, endpointDisplayName, isCriticalEvent, laneLabel, severity, stampLabel, uniqueLanes } from '../../services/scenarioCatalog'
 import { deriveSignals, filterEventsByPeriod } from '../../services/riskIntelligenceService'
+import { groupRiskEventsForMap } from '../../services/riskMapMarkers'
 import { pair, translator } from '../../i18n'
 import { createId } from '../../id'
 import type { AppState, Channel, Coordinates, NewsSource, SourceCategory, WatchlistKeyword } from '../../types'
@@ -189,8 +190,25 @@ export function RiskIntelligenceView({
   const activeLanes = useMemo(() => new Set(affected
     .filter(item => currentMode === 'all' || item.mode === currentMode)
     .map(item => item.id)), [affected, currentMode])
-  const focused = useMemo(() => (events.find(event => event.id === hovered)?.lanes ?? [])
-    .filter(item => currentMode === 'all' || item.mode === currentMode), [events, hovered, currentMode])
+  const riskGroups = useMemo(
+    () => groupRiskEventsForMap(filtered, { anchors, language, selectedEventIds }),
+    [filtered, language, selectedEventIds],
+  )
+  const hoveredEvents = useMemo(() => {
+    if (!hovered) return []
+    const group = riskGroups.find(item => item.id === hovered)
+    if (group) return group.events
+    const event = events.find(item => item.id === hovered)
+    return event ? [event] : []
+  }, [hovered, riskGroups, events])
+  const hoveredMapId = useMemo(() => {
+    if (!hovered) return null
+    if (riskGroups.some(group => group.id === hovered)) return hovered
+    const owner = riskGroups.find(group => group.events.some(event => event.id === hovered))
+    return owner?.id ?? hovered
+  }, [hovered, riskGroups])
+  const focused = useMemo(() => hoveredEvents.flatMap(event => event.lanes)
+    .filter(item => currentMode === 'all' || item.mode === currentMode), [hoveredEvents, currentMode])
   const selectedRouteObj = visibleRoutes.find(route => route.routeId === selectedRoute)
   const focusedLaneId = selectedRouteObj?.laneId ?? selectedLaneId
   const hasFocus = Boolean(focused.length || hoveredLane || selectedLaneId || selectedRoute)
@@ -248,8 +266,7 @@ export function RiskIntelligenceView({
   )
   const affectedAirspaces = useMemo(() => {
     const spaces = new Set(
-      filtered
-        .filter(event => selectedEventIds.includes(event.id) || event.id === hovered)
+      [...filtered.filter(event => selectedEventIds.includes(event.id)), ...hoveredEvents]
         .flatMap(event => event.anchors.flatMap(id => airspaceEvents.get(id) ?? [])),
     )
     for (const id of state.avoidedAnchors) {
@@ -257,7 +274,58 @@ export function RiskIntelligenceView({
       if (space) spaces.add(space)
     }
     return [...spaces]
-  }, [filtered, selectedEventIds, hovered, airspaceEvents, state.avoidedAnchors])
+  }, [filtered, selectedEventIds, hoveredEvents, airspaceEvents, state.avoidedAnchors])
+
+  const renderEventPopupBody = (event: typeof events[number], includeTitle = false) => {
+    const selected = selectedEventIds.includes(event.id)
+    const isPositive = event.direction === 'positive'
+    return (
+      <div key={event.id} className={includeTitle ? 'map-popup-group-item' : undefined}>
+        <div className="chip-row">
+          <Badge tone={isPositive ? 'good' : severity(event.score)}>
+            {isPositive
+              ? (zh ? '正向影响' : 'Positive')
+              : `${event.score} · ${t(severity(event.score))}`}
+          </Badge>
+          <Badge>{t(event.channel)}</Badge>
+        </div>
+        {includeTitle && <div className="map-popup-group-title">{event.title[language]}</div>}
+        <p>{event.summary[language]}</p>
+        <div className="map-popup-meta">{uniqueLanes(event.lanes).length} {t('laneImpact')}</div>
+        {event.scoreBreakdown && (
+          <details>
+            <summary>{zh ? '评分依据' : 'Score rationale'}</summary>
+            <div className="popup-score-eq">
+              <MathFormula
+                tex={`${formatFactorValue('H', event.scoreBreakdown.H.value)} \\times ${formatFactorValue('C_event', event.scoreBreakdown.C_event.value)} \\times ${formatFactorValue('T', event.scoreBreakdown.T.value)} \\times ${formatFactorValue('E', event.scoreBreakdown.E.value)} = ${event.scoreBreakdown.rawScore.toFixed(1)} \\rightarrow \\mathbf{${event.scoreBreakdown.score}}`}
+              />
+            </div>
+            {RISK_SCORE_FACTORS.map(meta => {
+              const factor = event.scoreBreakdown![meta.key]
+              return (
+                <div key={meta.key} className="popup-score-item">
+                  <small>
+                    <MathFormula tex={`${meta.tex} = ${formatFactorValue(meta.key, factor.value)}`} /> · {meta.shortLabel[language]}
+                  </small>
+                  <p>{factor.rationale[language]}</p>
+                </div>
+              )
+            })}
+          </details>
+        )}
+        <details>
+          <summary>{zh ? '查看证据' : 'View evidence'}</summary>
+          {event.evidence.map(evidence => (
+            <div key={evidence.headline}>
+              <small>{evidence.source} · {stampLabel(evidence.date)}</small>
+              <p>{evidence.headline}</p>
+            </div>
+          ))}
+        </details>
+        <button className="button" onClick={() => toggleEvent(event.id)}>{t(selected ? 'deselect' : 'select')}</button>
+      </div>
+    )
+  }
 
   const baseMarkers: MapOverlay[] = [
     ...(showChokes ? avoidanceIds : [])
@@ -265,7 +333,7 @@ export function RiskIntelligenceView({
       .filter(id => !filtered.some(event => {
         const anchor = anchors[id]
         if (event.mapped === false) return false
-        return event.anchors[0] === id || (
+        return event.primaryAnchor === id || event.anchors[0] === id || (
           anchor.lon !== null && anchor.lat !== null &&
           Math.hypot(event.coordinates[0] - anchor.lon, event.coordinates[1] - anchor.lat) < 2
         )
@@ -295,63 +363,19 @@ export function RiskIntelligenceView({
         offset: hubOffsets[id],
       }
     }),
-    ...filtered.filter(event => event.mapped !== false).map((event): MapOverlay => {
-      const index = events.indexOf(event)
-      const selected = selectedEventIds.includes(event.id)
-      const baseShort = event.shortLabel?.[language] ?? anchors[event.anchors[0]]?.name[language] ?? event.id
-      const short = `${baseShort} · ${event.score}`
-      return {
-        id: event.id,
-        point: event.coordinates,
-        label: event.title[language],
-        short,
-        offset: markerOffsets[index % markerOffsets.length],
-        kind: 'risk' as const,
-        tone: severity(event.score),
-        selected,
-        content: (
-          <>
-            <div className="chip-row">
-              <Badge tone={severity(event.score)}>{event.score} · {t(severity(event.score))}</Badge>
-              <Badge>{t(event.channel)}</Badge>
-            </div>
-            <p>{event.summary[language]}</p>
-            <div className="map-popup-meta">{uniqueLanes(event.lanes).length} {t('laneImpact')}</div>
-            {event.scoreBreakdown && (
-              <details>
-                <summary>{zh ? '评分依据' : 'Score rationale'}</summary>
-                <div className="popup-score-eq">
-                  <MathFormula
-                    tex={`${formatFactorValue('H', event.scoreBreakdown.H.value)} \\times ${formatFactorValue('C_event', event.scoreBreakdown.C_event.value)} \\times ${formatFactorValue('T', event.scoreBreakdown.T.value)} \\times ${formatFactorValue('E', event.scoreBreakdown.E.value)} = ${event.scoreBreakdown.rawScore.toFixed(1)} \\rightarrow \\mathbf{${event.scoreBreakdown.score}}`}
-                  />
-                </div>
-                {RISK_SCORE_FACTORS.map(meta => {
-                  const factor = event.scoreBreakdown![meta.key]
-                  return (
-                    <div key={meta.key} className="popup-score-item">
-                      <small>
-                        <MathFormula tex={`${meta.tex} = ${formatFactorValue(meta.key, factor.value)}`} /> · {meta.shortLabel[language]}
-                      </small>
-                      <p>{factor.rationale[language]}</p>
-                    </div>
-                  )
-                })}
-              </details>
-            )}
-            <details>
-              <summary>{zh ? '查看证据' : 'View evidence'}</summary>
-              {event.evidence.map(evidence => (
-                <div key={evidence.headline}>
-                  <small>{evidence.source} · {stampLabel(evidence.date)}</small>
-                  <p>{evidence.headline}</p>
-                </div>
-              ))}
-            </details>
-            <button className="button" onClick={() => toggleEvent(event.id)}>{t(selected ? 'deselect' : 'select')}</button>
-          </>
-        ),
-      }
-    }),
+    ...riskGroups.map((group, groupIndex): MapOverlay => ({
+      id: group.id,
+      point: group.point,
+      label: group.label,
+      short: group.short,
+      offset: markerOffsets[groupIndex % markerOffsets.length],
+      kind: 'risk' as const,
+      tone: group.tone,
+      selected: group.selected,
+      content: group.events.length === 1
+        ? renderEventPopupBody(group.events[0], false)
+        : <>{group.events.map(event => renderEventPopupBody(event, true))}</>,
+    })),
   ]
 
   const markers: MapOverlay[] = [
@@ -680,7 +704,7 @@ export function RiskIntelligenceView({
               responsiveFit
               fitPoints={selectedGeometry?.length ? selectedGeometry : riskMapExtent}
               fitKey={`${currentMode}:${selectedRoute ?? selectedLaneId ?? 'risk-context'}`}
-              hoveredId={hovered}
+              hoveredId={hoveredMapId}
               selectedRoute={selectedRoute ?? undefined}
               popupRoute={selectedRoute ?? undefined}
               onPopupClose={() => setSelectedRoute(null)}
@@ -690,7 +714,11 @@ export function RiskIntelligenceView({
                   setSelectedRoute(hit.route.routeId)
                 }
               }}
-              onHover={id => setHovered(events.some(event => event.id === id) ? id : null)}
+              onHover={id => setHovered(
+                id && (events.some(event => event.id === id) || riskGroups.some(group => group.id === id))
+                  ? id
+                  : null,
+              )}
               links={{ sea: enabledLayers.includes('sea') ? loaded.sea : undefined }}
               spaces={enabledLayers.includes('airspace') ? loaded.airspace : undefined}
               avoid={enabledLayers.includes('airspace') ? affectedAirspaces : undefined}

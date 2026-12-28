@@ -59,7 +59,7 @@ export interface RiskEvent {
   mapped?: boolean
   direction?: MirofishEvidenceItem['impact']['direction']
   id: string; title: Localized; shortLabel?: Localized; summary: Localized; score: number; scoreBreakdown?: RiskScoreBreakdown; channel: Channel; date: string; region?: string
-  anchors: string[]; avoidance: string[]; coordinates: Coordinates; evidence: Evidence[]; lanes: LaneImpact[]
+  anchors: string[]; primaryAnchor?: string; avoidance: string[]; coordinates: Coordinates; evidence: Evidence[]; lanes: LaneImpact[]
 }
 export interface RiskFeedWindow { start: string; end: string }
 export type RiskFeedSourceMode = 'snapshot' | 'live'

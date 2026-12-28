@@ -600,7 +600,7 @@ export function drawScene(ctx: CanvasRenderingContext2D, scene: Scene) {
       ctx.fillStyle = '#ffffff'
       ctx.textBaseline = 'middle'
       ctx.textAlign = 'center'
-      ctx.fillText('!',x,y + 0.5)
+      ctx.fillText(marker.tone === 'good' ? '+' : '!',x,y + 0.5)
       ctx.textBaseline = 'alphabetic'
     }
     if (count) {

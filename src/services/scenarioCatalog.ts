@@ -30,7 +30,7 @@ export const avoidanceIds: string[] = scenario.avoidanceIds
 export const [hormuz, mandeb, suez, fir] = avoidanceIds
 export const channels: Channel[] = ['maritime', 'policy', 'weather', 'market']
 export { exposureRank, uniqueLanes } from './riskSelection'
-export const stampLabel = (stamp: string) => stamp.slice(5, 16).replace('T', ' ') + ' UTC'
+export const stampLabel = (stamp: string, includeYear = false) => stamp.slice(includeYear ? 0 : 5, 16).replace('T', ' ') + ' UTC'
 export const severity = (score: number) => (score >= 85 ? 'critical' : score >= 75 ? 'high' : 'guarded')
 
 export const isCriticalEvent = (event: Pick<RiskEvent, 'score' | 'direction'>) =>

@@ -50,6 +50,7 @@ export function CompactEventCard({
   const t = translator(language)
   const zh = language === 'zh'
   const Icon = iconByChannel[event.channel]
+  const eventTime = event.date.slice(0, 16).replace('T', ' ')
   const laneCount = uniqueLanes(event.lanes).length
   const distinct = event.lanes.filter((item, index, list) => list.findIndex(entry => entry.id === item.id) === index)
 
@@ -120,8 +121,8 @@ export function CompactEventCard({
           {laneCount} {zh ? '条线路' : 'lanes'}
           <ChevronDown size={13} className={showLanes ? 'rotate' : ''} />
         </button>
-        <time className="code muted" title={stampLabel(event.date)}>
-          {event.date.slice(5, 16).replace('T', ' ')}
+        <time className="code muted" dateTime={event.date} title={`${eventTime} UTC`}>
+          {eventTime}
         </time>
         <button
           type="button"
@@ -155,7 +156,7 @@ export function CompactEventCard({
           {event.evidence.map(evidence => (
             <div key={evidence.headline}>
               <p>{evidence.headline}</p>
-              <small>{evidence.source} · {stampLabel(evidence.date)}</small>
+              <small>{evidence.source} · {stampLabel(evidence.date, true)}</small>
             </div>
           ))}
           {!event.evidence.length && <small>暂无证据</small>}

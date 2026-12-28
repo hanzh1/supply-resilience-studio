@@ -61,17 +61,17 @@ describe('riskScoring', () => {
     })
   })
 
-  it('uses repeatable mock multipliers and accepts replacement factors by evidence ID', () => {
+  it('uses neutral default multipliers of 1 and accepts replacement factors by evidence ID', () => {
     const item = fixtureFiles.evidence.items[0]
     const records = [{ ...item, evidence_id: 'EV_DUBAI_01', impact: { ...item.impact, severity: 'high' as const, direction: 'negative' as const } }]
     const [event] = buildRecentNewsEvents([], records)
-    expect(event.score).toBe(Math.round(90 * 1.08 * 0.98 * 1.04))
+    expect(event.score).toBe(90)
     const [replacement] = buildRecentNewsEvents([], records, id => {
       expect(id).toBe('EV_DUBAI_01')
       const { C_event, T, E } = event.scoreBreakdown!
       return { C_event, T: { ...T, value: 0.5 }, E }
     })
-    expect(replacement.score).toBe(Math.round(90 * 1.08 * 0.5 * 1.04))
+    expect(replacement.score).toBe(45)
   })
 
   it('populates valid scoreBreakdown and rationales for every snapshot event', () => {

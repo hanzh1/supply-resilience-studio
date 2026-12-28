@@ -190,6 +190,8 @@ small{font-size:13px}
 .map-popup-title strong{font-size:15px}
 .map-popup-title .icon-button{width:26px;height:26px}
 .map-popup p,.map-popup-meta{color:var(--secondary);margin:8px 0}
+.map-popup-group-item + .map-popup-group-item{border-top:1px solid var(--border);padding-top:10px;margin-top:10px}
+.map-popup-group-title{font-weight:600;color:var(--text);margin:6px 0 4px}
 .event-header{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px 16px;padding-bottom:10px;border-bottom:1px solid var(--border);margin-bottom:12px}
 .event-header-title{display:flex;align-items:center;gap:8px;color:var(--text)}
 .event-header-title svg{color:var(--primary-text)}

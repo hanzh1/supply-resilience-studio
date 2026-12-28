@@ -52,3 +52,20 @@ it.each([84, 85])('uses the displayed score %i for automatic avoidance of adviso
   expect(event.avoidance).toEqual(score === 85 ? [hormuz] : [])
   expect(event.suggestions).toEqual(score === 85 ? [] : [hormuz])
 })
+
+it('records primaryAnchor on positive and demand events without adding negative anchor exposure', () => {
+  const built = buildRecentNewsEvents(lanes, fixtureFiles.evidence.items)
+  const positive = built.find(e => e.id === 'EV_DUBAI_04')
+  const demand = built.find(e => e.id === 'EV_DUBAI_05')
+  expect(positive).toMatchObject({
+    mapped: true,
+    primaryAnchor: 'port:AEFJR',
+    anchors: [],
+    score: 0,
+  })
+  expect(demand).toMatchObject({
+    mapped: true,
+    primaryAnchor: 'port:CNYTN',
+    anchors: [],
+  })
+})
