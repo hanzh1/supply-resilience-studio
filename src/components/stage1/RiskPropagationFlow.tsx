@@ -80,24 +80,25 @@ export function RiskPropagationFlow({
 
   const { selectedEvents } = useRiskSelection(state)
   const readyBranch = state.simulationStatus === 'ready' ? activeBranch(state.simulation, state.branchId) : undefined
-  // Keep the last complete layout while avoidance changes rerun the same selection.
+  // Keep events and warehouse estimates from the same run until the next result arrives.
   const [snapshot, setSnapshot] = useState({ selectedEvents, branch: readyBranch })
   useLayoutEffect(() => {
-    if (state.simulationStatus !== 'loading') setSnapshot({ selectedEvents, branch: readyBranch })
+    if (!selectedEvents.length || state.simulationStatus !== 'loading') setSnapshot({ selectedEvents, branch: readyBranch })
   }, [selectedEvents, readyBranch, state.simulationStatus])
-  const refreshing = state.simulationStatus === 'loading' && snapshot.selectedEvents === selectedEvents && !!snapshot.branch
+  const refreshing = state.simulationStatus === 'loading' && selectedEvents.length > 0 && snapshot.selectedEvents.length > 0 && !!snapshot.branch
+  const displayedEvents = refreshing ? snapshot.selectedEvents : selectedEvents
   const branch = refreshing ? snapshot.branch : readyBranch
 
   const model = useMemo(
     () =>
       buildRiskPropagation(
-        selectedEvents,
+        displayedEvents,
         state.lanes,
         state.ontology,
         branch,
         lang,
       ),
-    [selectedEvents, state.lanes, state.ontology, branch, lang],
+    [displayedEvents, state.lanes, state.ontology, branch, lang],
   )
 
   const outsideGraph = branch?.warehouses.filter(warehouse =>
@@ -120,7 +121,7 @@ export function RiskPropagationFlow({
   const chain = useMemo(() => traceConnectedChain(model, effectiveFocus), [model, effectiveFocus])
 
   // Clear stale pinned item when selection changes
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!pinned) return
     const exists =
       (pinned.column === 'event' && model.events.some(item => item.id === pinned.id)) ||
@@ -271,6 +272,7 @@ export function RiskPropagationFlow({
         <div className="section-title">
           <Network size={16} className="section-head-icon" />
           <h2>{p('已选事件的风险传导', 'Risk → Existing Routes → Graph Propagation')[lang]}</h2>
+          {refreshing && <span className="muted" role="status">{p('重算中 · 显示上次结果', 'Updating · Previous result')[lang]}</span>}
         </div>
         {hasSelection && (
           <div className="propagation-head-actions">
@@ -409,6 +411,7 @@ export function RiskPropagationFlow({
                         <button
                           type="button"
                           className="prop-inline-action"
+                          disabled={refreshing && displayedEvents !== selectedEvents}
                           title={p('去预案模拟优化此路线', 'Optimize this lane in Decision Lab')[lang]}
                           onClick={event => {
                             event.stopPropagation()
@@ -483,7 +486,7 @@ export function RiskPropagationFlow({
                   {p('仓网与交付后果', 'Warehouses & delivery')[lang]}
                 </h3>
                 {lang === 'zh' && visibleOutcomes.length > 0 && (
-                  <span className="prop-breakdown">{refreshing ? '重算中 · 显示上次结果' : branch?.warehouses.length ? `图中风险仓 ${riskCount} · 其他节点 ${visibleOutcomes.length - riskCount}` : '暂无库存评估'}</span>
+                  <span className="prop-breakdown">{branch?.warehouses.length ? `图中风险仓 ${riskCount} · 其他节点 ${visibleOutcomes.length - riskCount}` : '暂无库存评估'}</span>
                 )}
                 <span className="prop-col-count tnum">{countLabel(visibleOutcomes.length, model.outcomes.length)}</span>
               </header>

@@ -714,7 +714,6 @@ export function RiskIntelligenceView({
       </div>
 
       <RiskPropagationFlow
-        key={JSON.stringify(selectedEventIds)}
         state={state}
         hoveredEventId={hovered}
         hoveredLaneId={hoveredLane}
