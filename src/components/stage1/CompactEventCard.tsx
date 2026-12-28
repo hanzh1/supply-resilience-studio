@@ -1,3 +1,4 @@
+import { EventText } from './EventText'
 import { useLayoutEffect, useRef } from 'react'
 import { ChevronDown, ChevronUp, MapPin, Waves, ShieldAlert, Wind, ChartNoAxesCombined } from 'lucide-react'
 import { translator } from '../../i18n'
@@ -102,7 +103,7 @@ export function CompactEventCard({
               aria-label={event.title[language]}
             />
             <h3 className="rail-compact-title" title={event.title[language]}>
-              {event.title[language]}
+              <EventText>{event.title[language]}</EventText>
             </h3>
             <button
               type="button"
@@ -202,8 +203,8 @@ export function CompactEventCard({
             )}
           </div>
         </div>
-        <h3>{event.title[language]}</h3>
-        <p className="rail-event-summary">{event.summary[language]}</p>
+        <h3><EventText>{event.title[language]}</EventText></h3>
+        <p className="rail-event-summary"><EventText>{event.summary[language]}</EventText></p>
       </div>
 
       <div className="event-association">
@@ -258,8 +259,8 @@ export function CompactEventCard({
           </div>
           {event.evidence.map(evidence => (
             <div key={evidence.headline}>
-              <p>{evidence.headline}</p>
-              <small>{evidence.source} · {stampLabel(evidence.date, true)}</small>
+              <p><EventText>{evidence.headline}</EventText></p>
+              <small><EventText>{evidence.source}</EventText> · {stampLabel(evidence.date, true)}</small>
             </div>
           ))}
           {!event.evidence.length && <small>暂无证据</small>}

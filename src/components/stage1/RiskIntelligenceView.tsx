@@ -1,3 +1,4 @@
+import { EventText } from './EventText'
 import { activeBranch, formatDelay, simulationTracks } from '../../services/simulationContext'
 import { usePopover } from '../../hooks/usePopover'
 import { CompactEventCard, iconByChannel, type EventPanel } from './CompactEventCard'
@@ -27,6 +28,7 @@ import { pair, translator } from '../../i18n'
 import { createId } from '../../id'
 import type { AppState, Channel, Coordinates, NewsSource, SourceCategory, WatchlistKeyword } from '../../types'
 import { Badge, Modal, Tabs, Toggle } from '../ui'
+import { countPathsByLeg, isDistributionLeg } from '../../map/legUsage'
 import { MultimodalMapCanvas, type MapOverlay, type MapRoute } from '../MultimodalMapCanvas'
 import { nodeName } from '../../services/multimodalDataService'
 import { useMapResource } from '../../hooks/useMapResource'
@@ -184,22 +186,19 @@ export function RiskIntelligenceView({
     setSelectedOnly(false)
     setHighOnly(false)
   }
-  // A lane can have multiple primary routes in each catalog mode.
-  const laneIdsByMode = useMemo(() => {
-    const groups = new Map<RouteMode | 'all', Set<string>>([['all', new Set()]])
-    for (const route of context?.data ?? []) {
-      if (!route.laneId) continue
-      groups.get('all')!.add(route.laneId)
-      const ids = groups.get(route.mode) ?? new Set<string>()
-      ids.add(route.laneId)
-      groups.set(route.mode, ids)
+  // Count the same deduplicated paths that the map renders.
+  const routesByMode = useMemo(() => {
+    const all = context?.data ?? []
+    const groups = new Map<RouteMode | 'all', MapRoute[]>([['all', all]])
+    for (const route of all) {
+      const group = groups.get(route.mode)
+      if (group) group.push(route)
+      else groups.set(route.mode, [route])
     }
     return groups
   }, [context?.data])
-  const currentMode = laneIdsByMode.has(routeModeFilter) ? routeModeFilter : 'all'
-  const visibleRoutes = useMemo(() => context?.data?.filter(route =>
-    currentMode === 'all' || route.mode === currentMode,
-  ) ?? [], [context?.data, currentMode])
+  const currentMode = routesByMode.has(routeModeFilter) ? routeModeFilter : 'all'
+  const visibleRoutes = routesByMode.get(currentMode)!
   const affected = useMemo(() => selectedEvents.flatMap(event => event.lanes), [selectedEvents])
   const activeLanes = useMemo(() => new Set(affected
     .filter(item => currentMode === 'all' || item.mode === currentMode)
@@ -226,6 +225,7 @@ export function RiskIntelligenceView({
   const selectedRouteObj = visibleRoutes.find(route => route.routeId === selectedRoute)
   const focusedLaneId = selectedRouteObj?.laneId ?? selectedLaneId
   const hasFocus = Boolean(focused.length || hoveredLane || selectedLaneId || selectedRoute)
+  const legUsage = useMemo(() => countPathsByLeg(visibleRoutes), [visibleRoutes])
   const routes = useMemo<MapRoute[]>(() => visibleRoutes.map(route => {
     const id = route.laneId!
     const matches = (item: { id: string; mode: string }) => item.id === id && item.mode === route.mode
@@ -238,6 +238,7 @@ export function RiskIntelligenceView({
       ...route,
       touchesAvoidance: false,
       soft: true,
+      legUsage,
       muted: hasFocus ? !isFocused : activeLanes.size > 0 && !impacted,
       label: laneLabel(id, language, state.lanes),
       emphasis: isFocused
@@ -246,7 +247,7 @@ export function RiskIntelligenceView({
           ? 'highlight'
           : 'context',
     }
-  }), [visibleRoutes, selectedRoute, focused, affected, hoveredLane, selectedLaneId, hasFocus, activeLanes, language, state.lanes])
+  }), [visibleRoutes, legUsage, selectedRoute, focused, affected, hoveredLane, selectedLaneId, hasFocus, activeLanes, language, state.lanes])
 
   const laneChips = useMemo(() => {
     const seen = new Set<string>()
@@ -258,9 +259,10 @@ export function RiskIntelligenceView({
     }).sort((a, b) => (rank.get(a.laneId!) ?? rank.size) - (rank.get(b.laneId!) ?? rank.size))
   }, [routes, laneIds])
   const detectedModes = (['sea', 'air', 'rail', 'road'] as const).filter(mode =>
-    routes.some(route => route.legs.some(leg => leg.mode === mode)),
+    routes.some(route => route.legs.some(leg => leg.mode === mode && !isDistributionLeg(leg))),
   )
-  const visibleModes = detectedModes.length ? detectedModes : (['sea', 'air'] as const)
+  const hasDistribution = visibleRoutes.some(route => route.legs.some(isDistributionLeg))
+  const visibleModes = detectedModes.length || hasDistribution ? detectedModes : (['sea', 'air'] as const)
   const selectedGeometry = selectedRoute
     ? (selectedRouteObj?.legs.flatMap(leg => leg.geometry ?? []) ?? [])
     : selectedLaneId
@@ -303,8 +305,8 @@ export function RiskIntelligenceView({
           </Badge>
           <Badge>{t(event.channel)}</Badge>
         </div>
-        {includeTitle && <div className="map-popup-group-title">{event.title[language]}</div>}
-        <p>{event.summary[language]}</p>
+        {includeTitle && <div className="map-popup-group-title"><EventText>{event.title[language]}</EventText></div>}
+        <p><EventText>{event.summary[language]}</EventText></p>
         <div className="map-popup-meta">{uniqueLanes(event.lanes).length} {t('laneImpact')}</div>
         {event.scoreBreakdown && (
           <details>
@@ -331,8 +333,8 @@ export function RiskIntelligenceView({
           <summary>{zh ? '查看证据' : 'View evidence'}</summary>
           {event.evidence.map(evidence => (
             <div key={evidence.headline}>
-              <small>{evidence.source} · {stampLabel(evidence.date)}</small>
-              <p>{evidence.headline}</p>
+              <small><EventText>{evidence.source}</EventText> · {stampLabel(evidence.date)}</small>
+              <p><EventText>{evidence.headline}</EventText></p>
             </div>
           ))}
         </details>
@@ -711,12 +713,16 @@ export function RiskIntelligenceView({
                       setRouteModeFilter(mode)
                       setSelectedRoute(null)
                       setHoveredLane(null)
-                      setSelectedLaneId(id => id && laneIdsByMode.get(mode)?.has(id) ? id : null)
+                      setSelectedLaneId(id => id && routesByMode.get(mode)?.some(route => route.laneId === id) ? id : null)
                     }}
-                    items={Array.from(laneIdsByMode, ([id, ids]) => ({
+                    items={Array.from(routesByMode, ([id, paths]) => ({
                       id,
-                      label: `${id === 'all' ? (zh ? '全部' : 'All') : modeTitle(id, language)} ${ids.size}`,
+                      label: `${id === 'all' ? (zh ? '全部' : 'All') : modeTitle(id, language)} ${paths.length}`,
                     }))} />
+                  <span className="risk-route-label">
+                    {zh ? `${laneChips.length} 个起讫点组合` : `${laneChips.length} OD pairs`}
+                  </span>
+                  <span className="risk-route-label">{zh ? '线越粗，共用路径越多' : 'Thicker lines indicate more paths'}</span>
                   {!lanesExpanded && focusedLaneId && (
                     <button type="button" className="chip risk-route-focus"
                       title={zh ? '取消聚焦' : 'Clear focus'}
@@ -813,7 +819,7 @@ export function RiskIntelligenceView({
                         {hittingEvents.map(event => (
                           <div key={event.id}>
                             <small>{event.id}</small>
-                            <p>{event.title[language]}</p>
+                            <p><EventText>{event.title[language]}</EventText></p>
                           </div>
                         ))}
                       </details>
@@ -840,13 +846,24 @@ export function RiskIntelligenceView({
                   <i
                     className="legend-line primary"
                     style={{
+                      width: 20,
+                      borderTopWidth: 2,
                       borderColor: `var(--map-${mode})`,
                       borderTopStyle: mode === 'air' ? 'dashed' : mode === 'rail' ? 'dotted' : 'solid',
                     }}
                   />
-                  {modeTitle(mode, language)}
+                  {mode === 'road' && zh ? '公路运输' : modeTitle(mode, language)}
                 </span>
               ))}
+              {hasDistribution && (
+                <span>
+                  <svg width="26" height="10" viewBox="0 0 26 10" aria-hidden="true">
+                    <path d="M0 5H19" stroke="currentColor" strokeWidth="1.35" strokeDasharray="5 4" />
+                    <path d="M18 1.4L26 5L18 8.6Z" fill="currentColor" />
+                  </svg>
+                  {zh ? '配送示意' : 'Schematic distribution'}
+                </span>
+              )}
             </div>
           </section>
         </div>

@@ -1,3 +1,4 @@
+import { isDistributionLeg } from './legUsage'
 import { type Box, type AirspaceLabel, overlaps, drawLabels, markerPriority, visiblePolylineMidpoint, polylineMidpoint } from './canvas-labels'
 import type { Coordinates, Language, Mode, RouteRole } from '../types'
 import { airspaceStates } from './airspace-view'
@@ -29,6 +30,7 @@ export interface MapRoute extends Omit<Route<RouteMode>, 'metrics' | 'legs'> {
   touchesAvoidance?: boolean
   muted?: boolean
   soft?: boolean
+  legUsage?: ReadonlyMap<MapLeg, number>
   uniformColor?: boolean
   compareRole?: CompareRoute['compareRole']
   emphasis?: 'context' | 'highlight' | 'focus'
@@ -342,6 +344,11 @@ export function drawScene(ctx: CanvasRenderingContext2D, scene: Scene) {
         if (selected || isHovered) widthPx = isNonPrimary ? 2.6 : 3.2
         if (route.soft) widthPx = selected || isHovered ? (isAirLeg ? 2.6 : 3.0) : (isAirLeg ? 1.3 : 1.45)
       }
+      const isDistribution = isDistributionLeg(leg)
+      const schematic = isDistribution && route.legUsage !== undefined
+      const usage = route.legUsage?.get(leg)
+      if (schematic) widthPx = 1.35
+      else if (usage) widthPx += Math.min(4, Math.log2(usage) * .65)
       const sourceColor = isDisrupted
         ? tokens.critical
         : isBusiness
@@ -382,11 +389,16 @@ export function drawScene(ctx: CanvasRenderingContext2D, scene: Scene) {
               : (language === 'zh' ? '系统推演' : 'System'),
           ].filter(Boolean).join(' · ')}]`
         : route.routeRole ? `[${routeRoleLabel(route.routeRole, language)}]` : undefined
-      const title = [
-        sourcePrefix,
-        routeLabel,
+      const usageLabel = language === 'zh'
+        ? (usage === 1 ? '仅 1 条路径经过' : `${usage} 条路径共用`)
+        : `${usage} paths`
+      const title = schematic
+        ? [legPair, language === 'zh' ? '配送示意' : 'Schematic distribution'].join(' · ')
+        : [
+        usage ? legPair : sourcePrefix,
+        usage ? usageLabel : routeLabel,
         modeTitle(leg.mode,language),
-        routeLabel && legPair !== routeLabel ? `(${legPair})` : (!routeLabel ? legPair : ''),
+        usage ? null : routeLabel && legPair !== routeLabel ? `(${legPair})` : (!routeLabel ? legPair : ''),
         leg.distanceKm === undefined ? null : `${Math.round(leg.distanceKm).toLocaleString(language)} km`,
       ].filter(Boolean).join(' · ')
       for (const shift of copies(path)) {
@@ -406,7 +418,6 @@ export function drawScene(ctx: CanvasRenderingContext2D, scene: Scene) {
           line(points)
           ctx.stroke()
         }
-        const isDistribution = Boolean(leg.schematicArrow || leg.kind === 'distribution')
         const legColor = isDistribution && !isDisrupted ? tokens.distribution : strokeColor
         ctx.strokeStyle = legColor
         ctx.setLineDash(isDistribution ? [5, 4] : dash)

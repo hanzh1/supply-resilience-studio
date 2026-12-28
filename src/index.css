@@ -219,6 +219,7 @@ small{font-size:13px}
 .lane-strip .badge .code{font-size:13px}
 .evidence-button{margin-top:8px;align-self:flex-start}
 .rotate{transform:rotate(180deg)}
+.event-link{color:var(--primary-text);text-decoration:underline;overflow-wrap:anywhere}
 .evidence-list{border-top:1px solid var(--border);padding:8px 0 0;margin-top:6px}
 .evidence-list small,.signal-item small{color:var(--muted)}
 .evidence-list summary{color:var(--primary-text);font-size:13px}
