@@ -2,13 +2,14 @@ import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from 
 import { buildDefaultScenarioBrief } from '../services/simulationContext'
 import { simulation as services } from '../app/providers'
 import type { AgentPersona, AppState } from '../types'
+import { optionalAvoidance } from '../services/riskSelection'
 import { useRiskSelection } from './useRiskSelection'
 
 export function useSimulation(state: AppState, setState: Dispatch<SetStateAction<AppState>>) {
   const { selectedEvents, laneIds } = useRiskSelection(state)
   // Only changes to avoidance relevant to the selected events should restart the simulation.
   const appliedAvoidance = JSON.stringify(selectedEvents.map(event =>
-    [...event.avoidance, ...(event.suggestions ?? [])].filter(id => state.avoidedAnchors.includes(id)),
+    [...event.avoidance, ...optionalAvoidance(event)].filter(id => state.avoidedAnchors.includes(id)),
   ))
   const patch = (values: Partial<AppState>) => setState((current) => ({ ...current, ...values }))
   const appliedPersonas = useRef<AgentPersona[]>([])

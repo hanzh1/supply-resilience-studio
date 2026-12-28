@@ -67,3 +67,12 @@ export function studioBundles(studio, { sources: selected, files: inputs, mirofi
   })
   return { referenceBundle, scenarioBundle, lanes, sites, anchorsById, mirofish }
 }
+
+// Match Router identifiers without loading the full graph in the event list.
+export function withRouterNodes(referenceBundle, nodes) {
+  const bundle = JSON.parse(referenceBundle)
+  const ids = new Set(nodes.flatMap(node =>
+    [node.id, node.refId, ...(node.refIds ?? []), ...(node.legacyIds ?? [])]))
+  bundle.avoidableAnchors = Object.keys(bundle.anchors).filter(id => ids.has(id))
+  return JSON.stringify(bundle)
+}

@@ -21,6 +21,7 @@ import {
 } from 'lucide-react'
 import { anchors, avoidanceIds, channels, endpointDisplayName, isCriticalEvent, laneLabel, severity, stampLabel, uniqueLanes } from '../../services/scenarioCatalog'
 import { deriveSignals, filterEventsByPeriod } from '../../services/riskIntelligenceService'
+import { avoidanceCounts } from '../../services/riskSelection'
 import { groupRiskEventsForMap } from '../../services/riskMapMarkers'
 import { pair, translator } from '../../i18n'
 import { createId } from '../../id'
@@ -158,6 +159,7 @@ export function RiskIntelligenceView({
     return signals.filter(signal => currentIds.has(signal.eventId) && enabledSources.has(signal.source))
   }, [filtered, enabledSources, signals])
   const { selectedEvents, laneIds } = useRiskSelection(state)
+  const sharedCounts = useMemo(() => avoidanceCounts(selectedEvents), [selectedEvents])
   const branch = state.simulationStatus === 'ready' ? activeBranch(state.simulation, state.branchId) : undefined
   const round = branch && state.simulation?.rounds.find(item => item.branches.includes(branch))
   const criticalCount = selectedEvents.filter(isCriticalEvent).length
@@ -604,6 +606,7 @@ export function RiskIntelligenceView({
                   language={language}
                   checked={selectedEventIds.includes(event.id)}
                   avoided={state.avoidedAnchors}
+                  sharedCounts={sharedCounts}
                   toggleAvoid={toggleAvoid}
                   toggle={() => toggleEvent(event.id)}
                   expanded={expanded[event.id]}

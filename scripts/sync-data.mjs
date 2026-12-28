@@ -4,7 +4,7 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildLaneGeometries } from './build-lane-geometries.mjs';
 import { loadStudioConfig } from '../server/config.mjs';
-import { studioBundles } from './studio-bundles.mjs';
+import { studioBundles, withRouterNodes } from './studio-bundles.mjs';
 import { mirofishFiles } from '../src/contracts/mirofishDataset.mjs';
 
 const studio = fileURLToPath(new URL('..', import.meta.url));
@@ -24,7 +24,7 @@ for (const bytes of [
   readFileSync(fileURLToPath(import.meta.url)),
   readFileSync(fileURLToPath(new URL('./read-data.mjs', import.meta.url))),
   readFileSync(fileURLToPath(new URL('./build-lane-geometries.mjs', import.meta.url))),
-  readFileSync(graphFile), Buffer.from(scenarioBundle),
+  readFileSync(fileURLToPath(new URL('./studio-bundles.mjs', import.meta.url))), readFileSync(graphFile), Buffer.from(scenarioBundle),
   Buffer.from(referenceBundle), countries,
   Buffer.from(JSON.stringify({ selected, mirofishFiles, mirofish })),
 ]) {
@@ -60,7 +60,7 @@ function writeAtomic(file, content) {
   }
 }
 
-writeAtomic(bundleFile, referenceBundle);
+writeAtomic(bundleFile, withRouterNodes(referenceBundle, graph.nodes));
 writeAtomic(scenarioFile, scenarioBundle);
 for (const [role, filename] of Object.entries(mirofishFiles)) {
   const value = mirofish[role] ?? (role === 'report' ? '' : {});

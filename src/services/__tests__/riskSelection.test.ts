@@ -1,6 +1,6 @@
 import { buildRecentNewsEvents } from '../newsSnapshotService'
 import { expect, it } from 'vitest'
-import { deriveRiskSelection } from '../riskSelection'
+import { avoidanceCounts, deriveRiskSelection, reconcileAvoidance } from '../riskSelection'
 import { isCriticalEvent, lanes } from '../scenarioCatalog'
 import type { RiskEvent } from '../../types'
 
@@ -45,4 +45,19 @@ it('selects all critical risks regardless of position and allows an empty select
   const feed = [84, 63, 85, 99, 91].map(score => ({ ...events[0], score, direction: 'negative' as const }))
   expect(feed.filter(isCriticalEvent).map(event => event.score)).toEqual([85, 99, 91])
   expect([...feed.slice(0, 2), { ...events[0], score: 99, direction: 'positive' as const }].filter(isCriticalEvent)).toEqual([])
+})
+
+it('shares one node across cards and removes automatic defaults with their last source', () => {
+  const manual = { ...events[0], id: 'a', avoidance: [], suggestions: [], manualAvoidance: ['x'] }
+  const auto = { ...manual, id: 'b', avoidance: ['x'], manualAvoidance: [] }
+  const suggestion = { ...manual, id: 'c', suggestions: ['x'], manualAvoidance: [] }
+  const all = [manual, auto, suggestion]
+  expect(avoidanceCounts(all).get('x')).toBe(3)
+  expect(reconcileAvoidance([manual], all, [], []).avoidedAnchors).toEqual(['x'])
+  expect(reconcileAvoidance(all, [manual, suggestion], ['x'], []).avoidedAnchors).toEqual([])
+  expect(reconcileAvoidance(all, [manual], ['x'], ['x']).avoidedAnchors).toEqual(['x'])
+  expect(reconcileAvoidance([manual], all, [], ['x']).avoidedAnchors).toEqual([])
+  expect(reconcileAvoidance(all, [], ['x', 'other'], ['x'])).toEqual({
+    avoidedAnchors: ['other'], avoidanceOverrides: [],
+  })
 })

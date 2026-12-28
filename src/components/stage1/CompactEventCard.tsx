@@ -17,6 +17,7 @@ export function CompactEventCard({
   checked,
   toggle,
   avoided,
+  sharedCounts,
   toggleAvoid,
   expanded,
   expand,
@@ -31,6 +32,7 @@ export function CompactEventCard({
   language: AppState['language']
   checked: boolean
   avoided: string[]
+  sharedCounts: ReadonlyMap<string, number>
   toggleAvoid: (id: string) => void
   toggle: () => void
   expanded?: EventPanel
@@ -63,22 +65,23 @@ export function CompactEventCard({
   const distinct = event.lanes.filter((item, index, list) => list.findIndex(entry => entry.id === item.id) === index)
   const isCollapsed = Boolean(compact && !detailsOpen)
 
-  const avoidanceOptions = event.avoidance.length || event.suggestions?.length ? (
+  const option = (id: string, label: string, hint: string) => {
+    const count = sharedCounts.get(id) ?? 0
+    const shared = count > (checked ? 1 : 0)
+    return (
+      <label key={id} title={shared ? `已有 ${count} 个已选事件关联此地点，修改将同步生效。本事件规则：${hint}` : hint}>
+        <input type="checkbox" disabled={!checked} checked={avoided.includes(id)} onChange={() => toggleAvoid(id)} />
+        {shared ? '共享避让' : label} {anchors[id].name[language]}
+      </label>
+    )
+  }
+  const avoidanceOptions = event.avoidance.length || event.suggestions?.length || event.manualAvoidance?.length ? (
     <>
-      {event.avoidance.map(id => (
-        <label key={id} title={severity(event.score) === 'critical'
-          ? '事件评为危急，选中时默认避让，可手动取消'
-          : '明确通行限制，选中事件时自动勾选，可手动调整'}>
-          <input type="checkbox" disabled={!checked} checked={avoided.includes(id)} onChange={() => toggleAvoid(id)} />
-          自动避让 {anchors[id].name[language]}
-        </label>
-      ))}
-      {event.suggestions?.map(id => (
-        <label key={id} title="通行风险提示，未确认封锁。勾选后按避让方案试算">
-          <input type="checkbox" disabled={!checked} checked={avoided.includes(id)} onChange={() => toggleAvoid(id)} />
-          建议避让 {anchors[id].name[language]}
-        </label>
-      ))}
+      {event.avoidance.map(id => option(id, '自动避让', severity(event.score) === 'critical'
+        ? '事件评为危急，选中时默认避让，可手动取消'
+        : '明确通行限制，选中事件时自动勾选，可手动调整'))}
+      {event.suggestions?.map(id => option(id, '建议避让', '通行风险提示，未确认封锁。勾选后按避让方案试算'))}
+      {event.manualAvoidance?.map(id => option(id, '手动避让', '事件关联地点，勾选后按避让该地点试算'))}
     </>
   ) : null
 

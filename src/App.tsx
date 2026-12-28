@@ -5,7 +5,7 @@ import { RiskIntelligenceView } from './components/stage1/RiskIntelligenceView'
 import { buildCopilotReply, CopilotPanel } from './components/CopilotPanel'
 import { readBrowserLanes, readProjectLanes } from './services/laneCatalogStorage'
 import { isCriticalEvent, topLanes } from './services/scenarioCatalog'
-import { deriveRiskSelection } from './services/riskSelection'
+import { avoidanceCounts, deriveRiskSelection, reconcileAvoidance } from './services/riskSelection'
 import { useSimulation } from './hooks/useSimulation'
 import { multimodalDataService } from './services/multimodalDataService'
 import { buildCompareModel } from './map/compare-model'
@@ -133,23 +133,10 @@ export default function App() {
 
   const setEventIds = (ids: string[]) => {
     const previous = deriveRiskSelection(state.events, state.selectedEventIds)
-    const before = previous.avoidance
-    const removedSuggestions = previous.selectedEvents
-      .filter(event => !ids.includes(event.id))
-      .flatMap(event => event.suggestions ?? [])
-    const retainedSuggestions = state.events
-      .filter(event => ids.includes(event.id))
-      .flatMap(event => event.suggestions ?? [])
-    const { avoidance: after, laneIds: affected } = deriveRiskSelection(state.events, ids)
-    const nextAvoided = [
-      ...new Set([
-        ...state.avoidedAnchors.filter((id) =>
-          after.includes(id) || retainedSuggestions.includes(id) ||
-          (!before.includes(id) && !removedSuggestions.includes(id)),
-        ),
-        ...after.filter((id) => !before.includes(id)),
-      ]),
-    ]
+    const { selectedEvents, laneIds: affected } = deriveRiskSelection(state.events, ids)
+    const { avoidedAnchors: nextAvoided, avoidanceOverrides } = reconcileAvoidance(
+      previous.selectedEvents, selectedEvents, state.avoidedAnchors, state.avoidanceOverrides ?? [],
+    )
     const avoidedAnchors =
       nextAvoided.length === state.avoidedAnchors.length &&
       nextAvoided.every((id, i) => id === state.avoidedAnchors[i])
@@ -162,6 +149,7 @@ export default function App() {
     patch({
       selectedEventIds: ids,
       avoidedAnchors,
+      avoidanceOverrides,
       laneId,
       ...(laneId !== state.laneId && { routeSelection: { modes: state.routeSelection.modes, via: [] } }),
       simulationError: null,
@@ -203,7 +191,10 @@ export default function App() {
         ...current,
         ...(opts.view ? { decisionView: opts.view } : {}),
         laneId: nextLaneId,
-        ...(opts.avoid ? { avoidedAnchors: opts.avoid } : {}),
+        ...(opts.avoid ? {
+          avoidedAnchors: [...new Set(opts.avoid)],
+          avoidanceOverrides: [...avoidanceCounts(deriveRiskSelection(current.events, current.selectedEventIds).selectedEvents).keys()],
+        } : {}),
         ...(opts.strategies ? { strategies: opts.strategies } : {}),
         routeSelection: opts.routeSelection
           ? { ...current.routeSelection, ...opts.routeSelection }
@@ -235,6 +226,7 @@ export default function App() {
   const toggleAvoid = (id: string) =>
     setState((current) => ({
       ...current,
+      avoidanceOverrides: [...new Set([...(current.avoidanceOverrides ?? []), id])],
       avoidedAnchors: current.avoidedAnchors.includes(id)
         ? current.avoidedAnchors.filter((item) => item !== id)
         : [...current.avoidedAnchors, id],

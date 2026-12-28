@@ -1,10 +1,16 @@
 import { fileURLToPath } from 'node:url'
 import { defineConfig } from 'vitest/config'
 import { resolveStudioConfig } from './server/config.mjs'
-import { studioBundles } from './scripts/studio-bundles.mjs'
+import { studioBundles, withRouterNodes } from './scripts/studio-bundles.mjs'
 
 const root = fileURLToPath(new URL('.', import.meta.url))
 const bundles = studioBundles(root, resolveStudioConfig(root, {}))
+
+bundles.referenceBundle = withRouterNodes(bundles.referenceBundle, [
+  { id: 'AEJEA', refId: 'port:AEJEA' },
+  { id: 'SAJED', refIds: ['port:SAJED'] },
+  { id: 'chokepoint:strait-of-hormuz' },
+])
 
 // Resolve before Vite checks the filesystem, even on a checkout without data:sync.
 export default defineConfig({

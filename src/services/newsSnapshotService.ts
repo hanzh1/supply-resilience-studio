@@ -37,6 +37,7 @@ export function computeAnchorImpacts(lanes: ReferenceLane[], targets: string[], 
     .sort((a, b) => exposureRank[b.exposure] - exposureRank[a.exposure])
 }
 
+const avoidable = new Set<string>(bundle.avoidableAnchors)
 const matchEvent = createEventMatcher(scenarioBundle.eventGraph, anchors)
 const items = evidence.items as unknown as MirofishEvidenceItem[]
 const dates = items.map(item => item.event_date).sort()
@@ -87,6 +88,10 @@ export const buildRecentNewsEvents = (
       region: primary?.region ?? undefined,
       entityIds, suggestions: critical ? [] : suggestions, impact, transportModes: modes,
       anchors: targets,
+      manualAvoidance: adverse
+        ? [...new Set([...(primary ? [primary.id] : []), ...targets])].filter(id =>
+            avoidable.has(id) && !avoidance.includes(id) && !suggestions.includes(id))
+        : [],
       primaryAnchor: primary?.id,
       avoidance: critical ? [...avoidance, ...suggestions] : avoidance,
       evidence: [{ headline: item.title, source, date, channel }],

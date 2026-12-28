@@ -54,6 +54,7 @@ export interface RiskEvent {
   impact?: MirofishEvidenceItem['impact']
   transportModes?: Mode[]
   suggestions?: string[]
+  manualAvoidance?: string[]
   entityIds?: string[]
   evidenceIndex?: number
   mapped?: boolean
@@ -263,6 +264,7 @@ export interface AppState {
   scenarioBrief: string | null; scenarioBriefDirty: boolean
   simulationStatus: 'loading' | 'ready' | 'error'; simulationError: string | null
   lanes: ReferenceLane[]
+  avoidanceOverrides?: string[]
   decisionView: 'routes' | 'nodes'; laneId: string; avoidedAnchors: string[]; adoptedRoutes: Record<string, AdoptedRoute>; strategies: string[]
   routeSelection: Partial<Pick<RouteQuery, 'from' | 'to'>> & Pick<RouteQuery, 'modes' | 'via'>
   messages: CopilotMessage[]

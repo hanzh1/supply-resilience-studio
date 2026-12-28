@@ -69,3 +69,16 @@ it('records primaryAnchor on positive and demand events without adding negative 
     anchors: [],
   })
 })
+
+it('offers linked ports manually without duplicating or automatically selecting them', () => {
+  const [event, linked, positive] = buildRecentNewsEvents(lanes, [
+    record('霍尔木兹海峡关闭，吉达港拥堵，杰贝阿里港排队', ['PORT_JEA']),
+    record('口岸拥堵', ['PORT_JEA']),
+    fixtureFiles.evidence.items[3],
+  ])
+  expect(event.avoidance).toEqual([hormuz])
+  expect(event.manualAvoidance?.sort()).toEqual(['port:AEJEA', 'port:SAJED'])
+  expect(linked.manualAvoidance).toContain('port:AEJEA')
+  expect(linked.avoidance).toEqual([])
+  expect(positive.manualAvoidance).toEqual([])
+})
