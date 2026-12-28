@@ -19,7 +19,7 @@ import {
 } from '../../services/simulationContext'
 import {
   buildRiskPropagation,
-  keyPropagation,
+  filterPropagationView,
   traceConnectedChain,
   type PropagationLink,
 } from '../../services/riskPropagation'
@@ -71,7 +71,6 @@ export function RiskPropagationFlow({
   const t = translator(lang)
   const [pinned, setPinned] = useState<FocusTarget | null>(null)
   const [hoveredNode, setHoveredNode] = useState<FocusTarget | null>(null)
-  const [showAll, setShowAll] = useState(false)
   const [curves, setCurves] = useState<DrawnCurve[]>([])
   const [svgSize, setSvgSize] = useState({ width: 0, height: 0 })
 
@@ -118,7 +117,14 @@ export function RiskPropagationFlow({
     return null
   }, [hoveredNode, pinned, hoveredLaneId, hoveredEventId, model.lanes, model.events])
 
-  const chain = useMemo(() => traceConnectedChain(model, effectiveFocus), [model, effectiveFocus])
+  // Shared lanes in the combined graph must not carry another event's impacts.
+  const focusedEvent = effectiveFocus?.column === 'event'
+    ? displayedEvents.find(event => event.id === effectiveFocus.id)
+    : undefined
+  const scope = useMemo(() => focusedEvent && displayedEvents.length > 1
+    ? buildRiskPropagation([focusedEvent], state.lanes, state.ontology, branch, lang)
+    : model, [focusedEvent, displayedEvents.length, state.lanes, state.ontology, branch, lang, model])
+  const chain = useMemo(() => traceConnectedChain(scope, effectiveFocus), [scope, effectiveFocus])
 
   // Clear stale pinned item when selection changes
   useLayoutEffect(() => {
@@ -131,20 +137,9 @@ export function RiskPropagationFlow({
     if (!exists) setPinned(null)
   }, [model, pinned])
 
-  const keyView = useMemo(() => keyPropagation(model), [model])
-  const visible = pinned && chain ? {
-    events: model.events.filter(item => chain.events.has(item.id)),
-    lanes: model.lanes.filter(item => chain.lanes.has(item.id)),
-    midNodes: model.midNodes.filter(item => chain.mids.has(item.id)),
-    outcomes: model.outcomes.filter(item => chain.outcomes.has(item.id)),
-  } : showAll ? model : keyView
+  const visible = pinned && chain ? filterPropagationView(scope, chain) : model
+  const links = pinned ? scope : model
   const { events: visibleEvents, lanes: visibleLanes, midNodes: visibleMids, outcomes: visibleOutcomes } = visible
-  const hiddenCount = (ids: Set<string>, rows: { id: string }[]) =>
-    ids.size - rows.filter(item => ids.has(item.id)).length
-  const hidden = chain && !pinned
-    ? hiddenCount(chain.lanes, visibleLanes) + hiddenCount(chain.mids, visibleMids)
-      + hiddenCount(chain.outcomes, visibleOutcomes)
-    : 0
   const riskCount = visibleOutcomes.filter(item => item.level === 'warning' || item.level === 'redline').length
 
   const registerRef = useCallback(
@@ -210,10 +205,10 @@ export function RiskPropagationFlow({
       }
     }
 
-    addLinks(model.eventToOutcome, 'event', 'outcome', chain?.eventToOutcome)
-    addLinks(model.eventToLane, 'event', 'lane', chain?.eventToLane)
-    addLinks(model.laneToMid, 'lane', 'mid', chain?.laneToMid)
-    addLinks(model.midToOutcome, 'mid', 'outcome', chain?.midToOutcome)
+    addLinks(links.eventToOutcome, 'event', 'outcome', chain?.eventToOutcome)
+    addLinks(links.eventToLane, 'event', 'lane', chain?.eventToLane)
+    addLinks(links.laneToMid, 'lane', 'mid', chain?.laneToMid)
+    addLinks(links.midToOutcome, 'mid', 'outcome', chain?.midToOutcome)
 
     // Draw highlighted curves last so they sit on top
     nextCurves.sort((a, b) => Number(a.highlighted) - Number(b.highlighted))
@@ -229,11 +224,11 @@ export function RiskPropagationFlow({
       }
       return nextCurves
     })
-  }, [model, chain])
+  }, [links, chain])
 
   useLayoutEffect(() => {
     recomputeCurves()
-  }, [recomputeCurves, showAll, pinned])
+  }, [recomputeCurves, pinned])
 
   useEffect(() => {
     const board = boardRef.current
@@ -278,19 +273,14 @@ export function RiskPropagationFlow({
           <div className="propagation-head-actions">
             {pinned ? (
               <button type="button" className="text-button" onClick={() => togglePin(null)}>
-                返回{showAll ? '全部' : '关键'}链路
+                清除筛选
               </button>
             ) : (
-              <span className="muted">{hidden ? `另有 ${hidden} 个关联项，点击查看完整链路` : '悬停查看关联，点击聚焦链路'}</span>
+              <span className="muted">悬停查看关联，点击筛选链路</span>
             )}
-            <div className="prop-switch" role="group" aria-label="传导链范围">
-              {[false, true].map(all => (
-                <button key={String(all)} type="button" aria-pressed={!pinned && showAll === all}
-                  onClick={() => { togglePin(null); setShowAll(all) }}>
-                  {all ? '全部链路' : '关键链路'}
-                </button>
-              ))}
-            </div>
+            {pinned?.column === 'event' && displayedEvents.length > 1 && branch && (
+              <span className="muted">库存与延误取自多事件联合推演</span>
+            )}
           </div>
         )}
       </div>
@@ -534,7 +524,7 @@ export function RiskPropagationFlow({
           </div>
 
           <div className="propagation-footer">
-            {lang === 'zh' && outsideGraph.length > 0 && (
+            {lang === 'zh' && !pinned && outsideGraph.length > 0 && (
               <span className="prop-outside">
                 推演另计 {outsideGraph.length} 个风险仓（未匹配图中传导链） · {outsideGraph.map(item => item.warehouse[lang]).join('、')}
               </span>

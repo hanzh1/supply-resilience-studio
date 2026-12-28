@@ -1,32 +1,42 @@
 import { expect, it } from 'vitest'
 import { buildRecentNewsEvents } from '../newsSnapshotService'
-import { buildRiskPropagation, keyPropagation } from '../riskPropagation'
+import { buildRiskPropagation, filterPropagationView, traceConnectedChain } from '../riskPropagation'
 import { lanes } from '../scenarioCatalog'
 import { fixtureCatalog } from './simulationFixture'
 
 const events = buildRecentNewsEvents(lanes)
+const build = (selection: typeof events) =>
+  buildRiskPropagation(selection, lanes, fixtureCatalog.ontology, undefined, 'zh')
 
-it('keeps matched events and visible downstream nodes connected in the preview', () => {
-  for (const selection of [events, events.slice(0, 2), ...events.map(event => [event])]) {
-    const model = buildRiskPropagation(selection, lanes, fixtureCatalog.ontology, undefined, 'zh')
-    const view = keyPropagation(model)
-    for (const event of selection) {
-      const routes = model.eventToLane.filter(link => link.from === event.id)
-      if (routes.length) expect(view.lanes.some(lane => routes.some(link => link.to === lane.id))).toBe(true)
-    }
-    for (const mid of view.midNodes) {
-      expect(model.laneToMid.some(link => link.to === mid.id && view.lanes.some(lane => lane.id === link.from))).toBe(true)
-    }
-    for (const outcome of view.outcomes) {
-      expect(model.midToOutcome.some(link => link.to === outcome.id && view.midNodes.some(mid => mid.id === link.from))
-        || model.eventToOutcome.some(link => link.to === outcome.id && view.events.some(item => item.id === link.from))).toBe(true)
+it('keeps every matched route in the overview and when filtering by event', () => {
+  const combined = build(events)
+  const ids = (rows: { id: string }[]) => new Set(rows.map(row => row.id))
+  expect(ids(combined.lanes)).toEqual(ids(events.flatMap(event => event.lanes)))
+  expect(combined.lanes.length).toBeGreaterThan(5)
+  for (const event of events) {
+    const scope = build([event])
+    const chain = traceConnectedChain(scope, { column: 'event', id: event.id })!
+    const filtered = filterPropagationView(scope, chain)
+    expect(ids(filtered.lanes)).toEqual(ids(event.lanes))
+    for (const key of ['lanes', 'midNodes', 'outcomes'] as const) {
+      for (const row of filtered[key]) expect(ids(combined[key]).has(row.id)).toBe(true)
     }
   }
 })
 
-it('shows all five default outcomes and keeps the fifth event’s downstream preview populated', () => {
-  const preview = (selection: typeof events) =>
-    keyPropagation(buildRiskPropagation(selection, lanes, fixtureCatalog.ontology, undefined, 'zh'))
-  expect(preview(events.slice(0, 2)).outcomes).toHaveLength(5)
-  expect(preview(events.slice(4, 5)).outcomes.length).toBeGreaterThanOrEqual(4)
+it('excludes downstream impacts belonging to other events on shared routes', () => {
+  const combined = build(events)
+  let excluded = 0
+  for (const event of events) {
+    const scope = build([event])
+    const focus = { column: 'event' as const, id: event.id }
+    const filtered = filterPropagationView(scope, traceConnectedChain(scope, focus)!)
+    const merged = filterPropagationView(combined, traceConnectedChain(combined, focus)!)
+    for (const key of ['midNodes', 'outcomes'] as const) {
+      const unrelated = merged[key].filter(row => !scope[key].some(item => item.id === row.id))
+      for (const row of unrelated) expect(filtered[key].some(item => item.id === row.id)).toBe(false)
+      excluded += unrelated.length
+    }
+  }
+  expect(excluded).toBeGreaterThan(0)
 })
