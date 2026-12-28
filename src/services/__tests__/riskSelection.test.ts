@@ -1,6 +1,6 @@
 import { buildRecentNewsEvents } from '../newsSnapshotService'
 import { expect, it } from 'vitest'
-import { avoidanceCounts, deriveRiskSelection, reconcileAvoidance } from '../riskSelection'
+import { avoidanceCounts, deriveRiskSelection, reconcileAvoidance, replaceVisibleSelection } from '../riskSelection'
 import { isCriticalEvent, lanes } from '../scenarioCatalog'
 import type { RiskEvent } from '../../types'
 
@@ -60,4 +60,13 @@ it('shares one node across cards and removes automatic defaults with their last 
   expect(reconcileAvoidance(all, [], ['x', 'other'], ['x'])).toEqual({
     avoidedAnchors: ['other'], avoidanceOverrides: [],
   })
+})
+
+it('replaces only visible selections and avoids duplicates when selecting all', () => {
+  const visible = events.slice(0, 2)
+  const initial = ['hidden', visible[0].id]
+  const all = replaceVisibleSelection(initial, visible, visible)
+  expect(all).toEqual([...initial, visible[1].id])
+  expect(replaceVisibleSelection(all, visible, [visible[1]])).toEqual(['hidden', visible[1].id])
+  expect(replaceVisibleSelection(initial, [], [])).toEqual(initial)
 })

@@ -486,7 +486,7 @@ export function RiskPropagationFlow({
                   {p('仓网与交付后果', 'Warehouses & delivery')[lang]}
                 </h3>
                 {lang === 'zh' && visibleOutcomes.length > 0 && (
-                  <span className="prop-breakdown">{branch?.warehouses.length ? `图中风险仓 ${riskCount} · 其他节点 ${visibleOutcomes.length - riskCount}` : '暂无库存评估'}</span>
+                  <span className="prop-breakdown">{branch?.warehouses.length ? `图中风险仓 ${riskCount} · 其他节点 ${visibleOutcomes.length - riskCount}` : state.simulationStatus === 'loading' ? '库存评估中…' : '暂无库存评估'}</span>
                 )}
                 <span className="prop-col-count tnum">{countLabel(visibleOutcomes.length, model.outcomes.length)}</span>
               </header>

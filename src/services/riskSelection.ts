@@ -47,3 +47,8 @@ export function reconcileAvoidance(previous: RiskEvent[], next: RiskEvent[], avo
   }
   return { avoidedAnchors: [...active], avoidanceOverrides: [...manual] }
 }
+
+export function replaceVisibleSelection(selected: string[], visible: RiskEvent[], chosen: RiskEvent[]) {
+  const visibleIds = new Set(visible.map(event => event.id))
+  return [...selected.filter(id => !visibleIds.has(id)), ...chosen.map(event => event.id)]
+}

@@ -335,6 +335,7 @@ export default function App() {
         <div hidden={state.stage !== 1 || atlasOpen || playgroundOpen}>
           <RiskIntelligenceView
             state={state}
+            setEventIds={setEventIds}
             toggleEvent={toggleEvent}
             toggleAvoid={toggleAvoid}
             openAtlas={openAtlas}

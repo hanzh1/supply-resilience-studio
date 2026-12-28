@@ -21,7 +21,7 @@ import {
 } from 'lucide-react'
 import { anchors, avoidanceIds, channels, endpointDisplayName, isCriticalEvent, laneLabel, severity, stampLabel, uniqueLanes } from '../../services/scenarioCatalog'
 import { deriveSignals, filterEventsByPeriod } from '../../services/riskIntelligenceService'
-import { avoidanceCounts } from '../../services/riskSelection'
+import { avoidanceCounts, replaceVisibleSelection } from '../../services/riskSelection'
 import { groupRiskEventsForMap } from '../../services/riskMapMarkers'
 import { pair, translator } from '../../i18n'
 import { createId } from '../../id'
@@ -58,6 +58,7 @@ const hubOffsets: Partial<Record<typeof extraMapHubs[number], [number, number]>>
 export function RiskIntelligenceView({
   state,
   toggleEvent,
+  setEventIds,
   toggleAvoid,
   goNext,
   openLane,
@@ -68,6 +69,7 @@ export function RiskIntelligenceView({
   state: AppState
   toggleAvoid: (id: string) => void
   toggleEvent: (id: string) => void
+  setEventIds: (ids: string[]) => void
   goNext: () => void
   openLane: (laneId: string, mode?: RouteMode) => void
   setSources: (sources: NewsSource[]) => void
@@ -166,6 +168,13 @@ export function RiskIntelligenceView({
   const atRisk = branch?.warehouses.length ? branch.warehouses.filter(warehouse => warehouse.level !== 'healthy').length : undefined
   const pending = state.simulationStatus === 'loading' ? '…' : '—'
   const hiddenCount = selectedEvents.filter(event => !filtered.includes(event)).length
+  const visibleSelected = selectedEvents.length - hiddenCount
+  const visibleCritical = filtered.filter(isCriticalEvent)
+  const onlyCriticalSelected = visibleSelected === visibleCritical.length &&
+    visibleCritical.every(event => selectedEventIds.includes(event.id))
+  const selectVisible = (items: typeof filtered) =>
+    setEventIds(replaceVisibleSelection(selectedEventIds, filtered, items))
+
   const clearFilters = () => {
     setChannel('all')
     setPeriod('all')
@@ -588,6 +597,22 @@ export function RiskIntelligenceView({
             ) : null}
           </div>
 
+          <div className="rail-selection" role="group" aria-label={zh ? '批量选择事件' : 'Bulk selection'}>
+            <span className="tnum">{zh ? '当前' : 'Visible'} {visibleSelected}/{filtered.length}</span>
+            <button className="rail-head-btn" disabled={visibleSelected === filtered.length}
+              onClick={() => selectVisible(filtered)}>
+              {zh ? '全选' : 'All'}
+            </button>
+            <button className="rail-head-btn" disabled={!visibleCritical.length || onlyCriticalSelected}
+              onClick={() => selectVisible(visibleCritical)}>
+              {zh ? '只选危急' : 'Critical only'} {visibleCritical.length}
+            </button>
+            <button className="rail-head-btn" disabled={!selectedEventIds.length}
+              title={zh ? '取消所有选择，包括筛选外的事件' : 'Clear all, including hidden events'}
+              onClick={() => { setSelectedOnly(false); setEventIds([]) }}>
+              {zh ? '全部取消' : 'Clear all'}
+            </button>
+          </div>
           {(hiddenCount > 0 || !filtered.length) && (
             <div className="rail-filter-note" role="status">
               <span>{hiddenCount

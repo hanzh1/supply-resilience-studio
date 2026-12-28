@@ -973,7 +973,9 @@ small{font-size:13px}
 .risk-figures>div+div{padding-left:clamp(16px,2.3cqw,44px);border-left:1px solid var(--border)}
 .risk-figures strong{color:var(--text);font-size:24px;line-height:1.3;font-variant-numeric:tabular-nums}
 .risk-figures .risk-alert{color:var(--critical)}
+html:has(.workspace > :not([hidden]) > .stage-one){overflow-y:scroll}
 .risk-next{gap:12px;color:var(--muted)}
+.risk-next small{min-width:10em;text-align:right}
 @container (width < 1140px){
   .risk-summary{padding:12px}
   .risk-figures>div{font-size:13px;gap:6px}
@@ -1014,6 +1016,9 @@ small{font-size:13px}
 .rail-channel-chip.active{background:var(--primary-tint);color:var(--primary-text);border-color:color-mix(in srgb,var(--primary) 35%,var(--border))}
 .rail-channel-chip small{color:var(--muted);font-size:12px}
 .rail-channel-chip.active small{color:var(--primary-text)}
+.rail-selection{display:flex;align-items:center;flex-wrap:wrap;gap:6px;padding:6px 12px;border-bottom:1px solid var(--border);color:var(--secondary);font-size:12px}
+.rail-selection span{margin-right:auto}
+.rail-selection button:disabled{opacity:.5;cursor:default;background:var(--surface);color:var(--secondary);border-color:var(--border)}
 .rail-filter-note{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:8px 14px;background:var(--high-tint);color:var(--text);font-size:12px}
 .rail-filter-note button{white-space:nowrap}
 .rail-event-list{padding:8px;overflow-y:auto;display:flex;flex-direction:column;gap:6px;flex:1;min-height:0}
