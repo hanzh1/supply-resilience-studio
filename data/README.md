@@ -8,6 +8,10 @@
 | `data/mock/` | 外网开发与演示样例 | 跟踪 |
 | `data/local/` | 内网业务数据，按需创建 | 忽略 |
 
+## 测试数据
+
+`npm test` 固定读取 `data/mock/` 和 `data/official/`，在内存中组装业务包。备选路线测试使用 `src/services/__tests__/fixtures/backup-routes.json` 中的精简路网。无需先运行 `data:sync`，测试不会覆盖内网同步结果。请将内网数据放在 `data/local/`，保留仓库中的 Mock 文件。验证当前配置和实际数据请运行 `npm run doctor` 和 `npm run data:sync`。
+
 ## 选择数据
 
 在仓库根目录的 `.env.local` 中按组设置来源。各组默认 `mock`，缺少所选组的必需文件会报错。下表列出标准文件名。仅 `data/local/mirofish/` 支持[按内容识别三份 JSON 和多版本选择](MIGRATION.md#2-整理文件)，另支持 `studio-overlay.json` 和 `*report*.md`。

@@ -18,6 +18,10 @@ export function loadStudioConfig(root, mode = 'development') {
     'SCENARIO_SOURCE',
     'VITE_',
   ])
+  return resolveStudioConfig(root, env)
+}
+
+export function resolveStudioConfig(root, env) {
   const router = resolve(root, env.MULTIMODAL_ROUTER_DIR || '../multimodal-router')
   const compiled = env.MULTIMODAL_COMPILED_DIR
     ? resolve(root, env.MULTIMODAL_COMPILED_DIR)

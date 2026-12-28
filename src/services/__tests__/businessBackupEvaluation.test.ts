@@ -3,13 +3,11 @@ import { lanes, avoidanceIds } from '../scenarioCatalog'
 import { evaluateBusinessLane, recheckBusinessRoute, scoreBusinessLegs } from '../businessBackupEvaluation'
 import type { PrecomputedLaneRoute } from '../multimodalDataService'
 import type { AirspaceGeometry, GraphNode, RouteQuery } from '../../map/types'
-import laneGeometriesJson from '../../../public/data/lane-geometries.json'
-import nodesJson from '../../../public/data/graph/nodes.json'
-import airspacesJson from '../../../public/data/graph/links-airspace.json'
+import fixture from './fixtures/backup-routes.json'
 
-const nodes = (nodesJson as { nodes: GraphNode[] }).nodes
-const airspaces = airspacesJson as AirspaceGeometry[]
-const precomputed = laneGeometriesJson as unknown as Record<string, PrecomputedLaneRoute>
+const nodes = fixture.nodes as GraphNode[]
+const airspaces = fixture.spaces as AirspaceGeometry[]
+const precomputed = fixture.routes as unknown as Record<string, PrecomputedLaneRoute>
 
 function queryFor(from: string, to: string, avoid: string[] = avoidanceIds): RouteQuery {
   return { from, to, modes: ['sea', 'air', 'rail', 'road'], via: [], avoid }

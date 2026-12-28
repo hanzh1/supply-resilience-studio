@@ -4,33 +4,19 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildLaneGeometries } from './build-lane-geometries.mjs';
 import { loadStudioConfig } from '../server/config.mjs';
-import { readBusinessFile, resolveMirofishInputs } from './read-data.mjs';
-import { mirofishFiles, projectEventGraph } from '../src/contracts/mirofishDataset.mjs';
+import { studioBundles } from './studio-bundles.mjs';
+import { mirofishFiles } from '../src/contracts/mirofishDataset.mjs';
 
 const studio = fileURLToPath(new URL('..', import.meta.url));
 const modeIndex = process.argv.indexOf('--mode');
-const { compiled, sources: selected, files: inputs, mirofishDir } = loadStudioConfig(studio, modeIndex < 0 ? 'development' : process.argv[modeIndex + 1]);
+const config = loadStudioConfig(studio, modeIndex < 0 ? 'development' : process.argv[modeIndex + 1]);
+const { compiled, sources: selected } = config;
 const output = join(studio, 'public/data');
 const generated = join(studio, 'src/generated');
 const graphFile = join(compiled, 'graph.json');
 const readJson = (file) => JSON.parse(readFileSync(file, 'utf8'));
-const data = join(studio, 'data');
-const official = join(data, 'official');
-
-const anchorBytes = readFileSync(join(official, 'anchors.json'));
-const regionBytes = readFileSync(join(official, 'regions.json'));
-const countries = readFileSync(join(official, 'countries.geojson'));
-const { sites, lanes, customAnchors, watchlist, sources, scenario } = Object.fromEntries(
-  Object.entries(inputs).map(([role, path]) => [role, readBusinessFile(role, path)])
-);
-const laneRevision = createHash('sha256')
-  .update(JSON.stringify([selected.catalog, sites, lanes, customAnchors]))
-  .digest('hex').slice(0, 16);
-const localized = (name, id) => ({ zh: name?.zh || name?.en || id, en: name?.en || name?.zh || id });
-
-const { input: mirofish } = resolveMirofishInputs(mirofishDir, selected.mirofish);
-const eventGraph = projectEventGraph(mirofish.graph.graph);
-const scenarioBundle = JSON.stringify({ scenario: { avoidanceIds: scenario.avoidanceIds, topLanes: scenario.topLanes, strategies: scenario.strategies }, evidence: mirofish.evidence, eventGraph, watchlist, sources });
+const countries = readFileSync(join(studio, 'data/official/countries.geojson'));
+const { referenceBundle, scenarioBundle, lanes, sites, anchorsById, mirofish } = studioBundles(studio, config);
 console.log('Studio data sources:', selected);
 
 const hash = createHash('sha256');
@@ -39,8 +25,8 @@ for (const bytes of [
   readFileSync(fileURLToPath(new URL('./read-data.mjs', import.meta.url))),
   readFileSync(fileURLToPath(new URL('./build-lane-geometries.mjs', import.meta.url))),
   readFileSync(graphFile), Buffer.from(scenarioBundle),
-  anchorBytes, regionBytes, countries,
-  Buffer.from(JSON.stringify({ selected, sites, lanes, customAnchors, mirofishFiles, mirofish })),
+  Buffer.from(referenceBundle), countries,
+  Buffer.from(JSON.stringify({ selected, mirofishFiles, mirofish })),
 ]) {
   hash.update(createHash('sha256').update(bytes).digest());
 }
@@ -55,13 +41,6 @@ if (existsSync(indexFile) && existsSync(bundleFile) && existsSync(scenarioFile))
     process.exit(0);
   }
 }
-
-const anchorsById = new Map(JSON.parse(anchorBytes).map(anchor => [anchor.id, anchor]));
-for (const anchor of customAnchors) {
-  anchorsById.set(anchor.id, anchor);
-}
-const anchors = [...anchorsById.values()];
-const regions = JSON.parse(regionBytes);
 
 const graph = readJson(graphFile);
 const files = [];
@@ -81,14 +60,7 @@ function writeAtomic(file, content) {
   }
 }
 
-writeAtomic(bundleFile, JSON.stringify({
-  meta: { source: selected.catalog, laneRevision, totalAnchors: anchors.length, totalLanes: lanes.length },
-  anchors: Object.fromEntries(anchors.map(({ id, kind, name, lon, lat, region, codes }) => [id, { id, kind, name: localized(name, id), lon: lon ?? null, lat: lat ?? null, region: region ?? null, codes: codes ?? {} }])),
-  lanes,
-  sites: sites.map(({ id, anchor, name, granularity }) => ({ id, anchor, name: localized(name, id), granularity })),
-  regions: regions.map(({ id, name }) => ({ id, name: localized(name, id) })),
-}));
-
+writeAtomic(bundleFile, referenceBundle);
 writeAtomic(scenarioFile, scenarioBundle);
 for (const [role, filename] of Object.entries(mirofishFiles)) {
   const value = mirofish[role] ?? (role === 'report' ? '' : {});
