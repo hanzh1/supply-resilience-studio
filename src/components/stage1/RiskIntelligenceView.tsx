@@ -17,6 +17,7 @@ import {
   Globe2,
   Hash,
   Layers,
+  LayoutList,
   Plus,
   Search,
   Settings2,
@@ -534,23 +535,55 @@ export function RiskIntelligenceView({
             </button>
           </div>
           {marketOpen ? <PredictionRail state={state} focus={setMarketFocus} /> : <>
-          <div className="rail-head">
-            <div className="rail-title">
-              <Badge tone="plain">{zh ? `${filtered.length} 条事件` : `${filtered.length} events`}</Badge>
-              <div className="rail-title-actions">
-                <button className="rail-head-btn" aria-haspopup="dialog" onClick={() => setScoreModelOpen(true)}>
-                  <Calculator size={13} />{zh ? '评分说明' : 'Score'}
-                </button>
+          <div className="rail-channels">
+            <div className="rail-channel-tabs">
+              {([
+                { id: 'all', label: 'all' },
+                { id: 'news', label: 'geopolitics' },
+                { id: 'weather', label: 'weather' },
+              ] as const).map(({ id, label }) => {
+                const count = scopedEvents.filter(e => id === 'all' || signalGroup(e) === id).length
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => setChannel(id)}
+                    aria-pressed={channel === id}
+                    className={`chip rail-channel-chip ${channel === id ? 'active' : ''}`}
+                  >
+                    <span title={t(label)}>{t(label)}</span>
+                    <small className="tnum">{count}</small>
+                  </button>
+                )
+              })}
+              {keyword ? (
                 <button
                   type="button"
-                  className={`rail-head-btn ${!compactList ? 'active' : ''}`}
-                  aria-pressed={!compactList}
-                  onClick={() => setCompactList(v => !v)}
-                  title={compactList ? (zh ? '切换为完整卡片视图' : 'Switch to detailed cards') : (zh ? '切换为紧凑列表视图' : 'Switch to compact list')}
+                  className="chip rail-channel-chip active"
+                  onClick={() => setActiveKeyword(null)}
+                  title={t('remove')}
                 >
-                  {compactList ? (zh ? '详览' : 'Detail') : (zh ? '紧凑' : 'Compact')}
+                  <Hash size={12} />
+                  <span>{keyword.label[language]}</span>
+                  <X size={12} />
                 </button>
-              </div>
+              ) : keywordFilterOnly && enabledKeywords.length < watchlist.length ? (
+                <button
+                  type="button"
+                  className="chip rail-channel-chip active"
+                  onClick={() => setKeywordFilterOnly(false)}
+                  title={t('keywordFilterAll')}
+                >
+                  <Hash size={12} />
+                  <span>{t('watchlist')} {enabledKeywords.length}/{watchlist.length}</span>
+                  <X size={12} />
+                </button>
+              ) : null}
+            </div>
+            <div className="rail-channel-actions">
+              <button className="rail-head-btn" aria-haspopup="dialog" onClick={() => setScoreModelOpen(true)}>
+                <Calculator size={13} />{zh ? '评分说明' : 'Score'}
+              </button>
             </div>
           </div>
 
@@ -576,53 +609,23 @@ export function RiskIntelligenceView({
                 </button>
               )}
             </div>
-            <label className="rail-filter"><input type="checkbox" checked={selectedOnly} onChange={() => setSelectedOnly(v => !v)} />已选</label>
-            <label className="rail-filter" title="高危及以上"><input type="checkbox" checked={highOnly} onChange={() => setHighOnly(v => !v)} />高危+</label>
-          </div>
-
-          <div className="rail-channels">
-            {([
-              { id: 'all', label: 'all' },
-              { id: 'news', label: 'geopolitics' },
-              { id: 'weather', label: 'weather' },
-            ] as const).map(({ id, label }) => {
-              const count = scopedEvents.filter(e => id === 'all' || signalGroup(e) === id).length
-              return (
-                <button
-                  key={id}
-                  type="button"
-                  onClick={() => setChannel(id)}
-                  aria-pressed={channel === id}
-                  className={`chip rail-channel-chip ${channel === id ? 'active' : ''}`}
-                >
-                  <span title={t(label)}>{t(label)}</span>
-                  <small className="tnum">{count}</small>
-                </button>
-              )
-            })}
-            {keyword ? (
-              <button
-                type="button"
-                className="chip rail-channel-chip active"
-                onClick={() => setActiveKeyword(null)}
-                title={t('remove')}
-              >
-                <Hash size={12} />
-                <span>{keyword.label[language]}</span>
-                <X size={12} />
-              </button>
-            ) : keywordFilterOnly && enabledKeywords.length < watchlist.length ? (
-              <button
-                type="button"
-                className="chip rail-channel-chip active"
-                onClick={() => setKeywordFilterOnly(false)}
-                title={t('keywordFilterAll')}
-              >
-                <Hash size={12} />
-                <span>{t('watchlist')} {enabledKeywords.length}/{watchlist.length}</span>
-                <X size={12} />
-              </button>
-            ) : null}
+            <button
+              type="button"
+              className={`rail-filter-pill ${selectedOnly ? 'active' : ''}`}
+              aria-pressed={selectedOnly}
+              onClick={() => setSelectedOnly(v => !v)}
+            >
+              {zh ? '已选' : 'Selected'}
+            </button>
+            <button
+              type="button"
+              className={`rail-filter-pill ${highOnly ? 'active' : ''}`}
+              aria-pressed={highOnly}
+              title={zh ? '高危及以上' : 'High and critical'}
+              onClick={() => setHighOnly(v => !v)}
+            >
+              {zh ? '高危+' : 'High+'}
+            </button>
           </div>
 
           <div className="rail-selection" role="group" aria-label={zh ? '批量选择事件' : 'Bulk selection'}>
@@ -631,14 +634,32 @@ export function RiskIntelligenceView({
               onClick={() => selectVisible(filtered)}>
               {zh ? '全选' : 'All'}
             </button>
-            <button className="rail-head-btn" disabled={!visibleCritical.length || onlyCriticalSelected}
-              onClick={() => selectVisible(visibleCritical)}>
+            <button
+              className={`rail-head-btn ${visibleCritical.length > 0 && onlyCriticalSelected ? 'active' : ''}`}
+              aria-pressed={visibleCritical.length > 0 && onlyCriticalSelected}
+              disabled={!visibleCritical.length}
+              onClick={() => selectVisible(visibleCritical)}
+            >
               {zh ? '只选危急' : 'Critical only'} {visibleCritical.length}
             </button>
-            <button className="rail-head-btn" disabled={!selectedEventIds.length}
+            <button
+              className="rail-head-btn rail-clear-btn"
+              disabled={!selectedEventIds.length}
               title={zh ? '取消所有选择，包括筛选外的事件' : 'Clear all, including hidden events'}
-              onClick={() => { setSelectedOnly(false); setEventIds([]) }}>
-              {zh ? '全部取消' : 'Clear all'}
+              onClick={() => { setSelectedOnly(false); setEventIds([]) }}
+            >
+              {zh ? '清空' : 'Clear'}
+            </button>
+            <i className="rail-sep" aria-hidden="true" />
+            <button
+              type="button"
+              className={`rail-head-btn rail-density-btn ${!compactList ? 'active' : ''}`}
+              aria-pressed={!compactList}
+              onClick={() => setCompactList(v => !v)}
+              title={compactList ? (zh ? '切换为完整卡片视图' : 'Switch to detailed cards') : (zh ? '切换为紧凑列表视图' : 'Switch to compact list')}
+            >
+              <LayoutList size={12} />
+              {compactList ? (zh ? '详览' : 'Detail') : (zh ? '紧凑' : 'Compact')}
             </button>
           </div>
           {(hiddenCount > 0 || !filtered.length) && (

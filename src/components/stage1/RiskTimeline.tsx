@@ -29,11 +29,11 @@ export function RiskTimeline({ events, extent, range, onChange }: {
       <button className={'rail-head-btn' + (full ? ' active' : '')} onClick={() => onChange(null)}>全部</button>
       {[1, 3, 7, 30].map(days => {
         const start = dates.at(-days)
-        return <button key={days} disabled={!start}
+        if (!start) return null
+        return <button key={days}
           className={'rail-head-btn' + (!full && range.start === start && range.end === extent.end ? ' active' : '')}
-          onClick={() => start && onChange({ start, end: extent.end })}>{days}天</button>
+          onClick={() => onChange({ start, end: extent.end })}>{days}天</button>
       })}
-      <span>{weekly ? '按周' : '按日'}</span>
     </div>
     <div className="risk-time-bars" title="拖选缩放，点击查看该时段" onPointerDown={e => {
       if (e.button !== 0) return
@@ -62,7 +62,7 @@ export function RiskTimeline({ events, extent, range, onChange }: {
         : <><span>{range.start.slice(5).replace('-', '/')}</span>{weekly ? [0.33, 0.67].map(fraction => {
           const tick = bins[Math.floor(bins.length * fraction)].start
           return <span key={tick}>{tick.slice(5)}</span>
-        }) : null}<span>{range.end.slice(5).replace('-', '/')}</span></>}
+        }) : <span className="risk-time-hint">拖选缩放 · 按日</span>}<span>{range.end.slice(5).replace('-', '/')}</span></>}
     </div>
   </section>
 }
