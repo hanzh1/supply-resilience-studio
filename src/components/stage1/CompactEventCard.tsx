@@ -123,7 +123,7 @@ export function CompactEventCard({
           <div className="rail-compact-sub">
             <span>
               <Icon size={11} />
-              {t(event.channel)}
+              {t(event.channel === 'market' ? 'demandSignal' : event.channel)}
             </span>
             <span className="tnum">
               {laneCount}
@@ -162,7 +162,7 @@ export function CompactEventCard({
             <input type="checkbox" checked={checked} onChange={toggle} aria-label={event.title[language]} />
             <Badge tone="plain">
               <Icon size={11} />
-              {t(event.channel)}
+              {t(event.channel === 'market' ? 'demandSignal' : event.channel)}
             </Badge>
           </label>
           <div className="rail-meta-right">

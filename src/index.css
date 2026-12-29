@@ -983,6 +983,12 @@ html:has(.workspace > :not([hidden]) > .stage-one){overflow-y:scroll}
 
 .stage-one-unified{display:grid;grid-template-columns:410px minmax(0,1fr);gap:20px;align-items:start}
 .risk-event-rail{align-self:stretch;contain:size;display:flex;flex-direction:column;overflow:hidden}
+.rail-mode-switch{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:6px 8px;border-bottom:1px solid var(--border);background:var(--elevated)}
+.rail-mode-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:30px;padding:0 10px;border:1px solid transparent;border-radius:7px;background:transparent;color:var(--secondary);font-size:13px;font-weight:600;cursor:pointer;transition:background .15s,color .15s,border-color .15s,box-shadow .15s}
+.rail-mode-btn:hover{color:var(--text)}
+.rail-mode-btn.active{background:var(--surface);color:var(--primary-text);border-color:color-mix(in srgb,var(--primary) 28%,var(--border));box-shadow:0 1px 3px #0f172a12}
+.rail-mode-btn small{font-size:11.5px;font-weight:600;padding:1px 5px;border-radius:999px;background:var(--elevated);color:var(--muted)}
+.rail-mode-btn.active small{background:var(--primary-tint);color:var(--primary-text)}
 .rail-head{padding:5px 10px;border-bottom:1px solid var(--border);display:grid;gap:6px}
 .rail-title{display:flex;align-items:center;gap:6px}
 .rail-title svg{color:var(--primary-text);flex:none}

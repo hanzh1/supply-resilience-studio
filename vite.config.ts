@@ -1,3 +1,4 @@
+import { predictionApi } from './scripts/prediction-api'
 import { defineConfig, type ProxyOptions } from 'vite'
 import { loadStudioConfig } from './server/config.mjs'
 import react from '@vitejs/plugin-react'
@@ -32,6 +33,7 @@ export default defineConfig(({ mode }) => {
       react(),
       tailwindcss(),
       laneApi(files.lanes),
+      predictionApi(env),
       ...(mirofishTarget ? [] : [mirofishMockApi(env.VITE_MIROFISH_SIMULATION_ID?.trim() || undefined)]),
     ],
     optimizeDeps: {

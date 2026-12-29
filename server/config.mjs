@@ -12,6 +12,7 @@ function dataSource(env, key) {
 export function loadStudioConfig(root, mode = 'development') {
   const env = loadEnv(mode, root, [
     'MULTIMODAL_',
+    'http_proxy', 'https_proxy', 'no_proxy', 'HTTP_PROXY', 'HTTPS_PROXY', 'NO_PROXY',
     'MIROFISH_',
     'RISK_SOURCE',
     'CATALOG_SOURCE',

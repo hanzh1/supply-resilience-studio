@@ -1,3 +1,6 @@
+import { PredictionRail } from './PredictionRail'
+import type { Topic } from '../../contracts/predictions'
+import { matchTopic, marketPathMatches } from '../../services/predictions'
 import { RiskTimeline } from './RiskTimeline'
 import { eventWindow, eventsInRange } from '../../services/riskTimeline'
 import { EventText } from './EventText'
@@ -25,7 +28,7 @@ import { avoidanceCounts, replaceVisibleSelection } from '../../services/riskSel
 import { groupRiskEventsForMap } from '../../services/riskMapMarkers'
 import { pair, translator } from '../../i18n'
 import { createId } from '../../id'
-import type { AppState, RiskFeedWindow, Channel, Coordinates, NewsSource, SourceCategory, WatchlistKeyword } from '../../types'
+import type { AppState, RiskFeedWindow, RiskEvent, Coordinates, NewsSource, SourceCategory, WatchlistKeyword } from '../../types'
 import { Badge, Modal, Tabs, Toggle } from '../ui'
 import { countPathsByLeg, isDistributionLeg } from '../../map/legUsage'
 import { MultimodalMapCanvas, type MapOverlay, type MapRoute } from '../MultimodalMapCanvas'
@@ -38,6 +41,10 @@ import type { GraphLayer, RouteMode } from '../../map/types'
 import { RiskPropagationFlow } from './RiskPropagationFlow'
 import { MathFormula, RiskScoreModelModal } from './RiskScoreBreakdown'
 import { RISK_SCORE_FACTORS, formatFactorValue } from '../../services/riskScoring'
+
+function signalGroup(event: RiskEvent) {
+  return event.channel === 'weather' ? 'weather' : 'news'
+}
 
 const categories: SourceCategory[] = ['world', 'regional', 'trade', 'shipping', 'official', 'weather', 'market']
 const markerOffsets: [number, number][] = [[34, -8], [-14, 20], [-11, -21], [30, 17], [-15, 2], [-19, -8]]
@@ -85,7 +92,9 @@ export function RiskIntelligenceView({
   const { loaded, errors } = useGraphLayers(enabledLayers)
   const contextLoader = useMemo(() => () => loadRiskLaneRoutes(state.lanes), [state.lanes])
   const context = useMapResource(contextLoader, { keepPreviousData: true })
-  const [channel, setChannel] = useState<'all' | Channel>('all')
+  const [railView, setRailView] = useState<'events' | 'market'>('events')
+  const [marketFocus, setMarketFocus] = useState<Topic | null>(null)
+  const [channel, setChannel] = useState<'all' | 'news' | 'weather'>('all')
   const [watchlistOpen, setWatchlistOpen] = useState(false)
   const [period, setPeriod] = useState<RiskFeedWindow | null>(null)
   const [sourceOpen, setSourceOpen] = useState(false)
@@ -121,10 +130,11 @@ export function RiskIntelligenceView({
     return { enabledKeywords, keyword, isKeywordNarrowed, keywordEvents }
   }, [watchlist, activeKeyword, keywordFilterOnly, events])
   const scopedEvents = useMemo(() => eventsInRange(keywordEvents, range), [keywordEvents, range])
+  const marketOpen = railView === 'market'
   const matching = useMemo(() => {
     const q = eventQuery.trim().toLowerCase()
     return keywordEvents.filter(event => {
-      if (channel !== 'all' && event.channel !== channel && !(channel === 'maritime' && event.channel === 'policy')) {
+      if (channel !== 'all' && signalGroup(event) !== channel) {
         return false
       }
       if (selectedOnly && !selectedEventIds.includes(event.id)) {
@@ -212,14 +222,29 @@ export function RiskIntelligenceView({
     const event = events.find(item => item.id === hovered)
     return event ? [event] : []
   }, [hovered, riskGroups, events])
+  const marketMatch = useMemo(
+    () => marketOpen && marketFocus ? matchTopic(marketFocus, state.ontology, state.lanes, anchors) : null,
+    [marketOpen, marketFocus, state.ontology, state.lanes],
+  )
+  const marketLinks = marketMatch?.links ?? null
   const hoveredMapId = useMemo(() => {
+    if (marketMatch) {
+      const anchorSet = new Set(marketMatch.nodes.flatMap(n => n.anchors))
+      const riskOwner = riskGroups.find(group =>
+        group.events.some(event => anchorSet.has(event.primaryAnchor ?? '') || event.anchors.some(a => anchorSet.has(a))),
+      )
+      if (riskOwner) return riskOwner.id
+      const chokeId = avoidanceIds.find(id => anchorSet.has(id))
+      if (chokeId) return chokeId
+      return null
+    }
     if (!hovered) return null
     if (riskGroups.some(group => group.id === hovered)) return hovered
     const owner = riskGroups.find(group => group.events.some(event => event.id === hovered))
     return owner?.id ?? hovered
-  }, [hovered, riskGroups])
-  const focused = useMemo(() => hoveredEvents.flatMap(event => event.lanes)
-    .filter(item => currentMode === 'all' || item.mode === currentMode), [hoveredEvents, currentMode])
+  }, [hovered, riskGroups, marketMatch])
+  const focused = useMemo(() => (marketLinks ?? hoveredEvents.flatMap(event => event.lanes))
+    .filter(item => currentMode === 'all' || item.mode === currentMode), [hoveredEvents, currentMode, marketLinks])
   const selectedRouteObj = visibleRoutes.find(route => route.routeId === selectedRoute)
   const focusedLaneId = selectedRouteObj?.laneId ?? selectedLaneId
   const hasFocus = Boolean(focused.length || hoveredLane || selectedLaneId || selectedRoute)
@@ -228,7 +253,9 @@ export function RiskIntelligenceView({
     const id = route.laneId!
     const matches = (item: { id: string; mode: string }) => item.id === id && item.mode === route.mode
     const impacted = affected.some(matches)
-    const eventFocus = focused.some(matches)
+    const eventFocus = marketLinks
+      ? marketLinks.some(link => matches(link) && marketPathMatches(link, route))
+      : focused.some(matches)
     const isFocused = selectedRoute
       ? (route.routeId === selectedRoute || eventFocus || hoveredLane === id)
       : (eventFocus || hoveredLane === id || selectedLaneId === id)
@@ -245,7 +272,7 @@ export function RiskIntelligenceView({
           ? 'highlight'
           : 'context',
     }
-  }), [visibleRoutes, legUsage, selectedRoute, focused, affected, hoveredLane, selectedLaneId, hasFocus, activeLanes, language, state.lanes])
+  }), [visibleRoutes, legUsage, selectedRoute, focused, marketLinks, affected, hoveredLane, selectedLaneId, hasFocus, activeLanes, language, state.lanes])
 
   const laneChips = useMemo(() => {
     const seen = new Set<string>()
@@ -304,7 +331,7 @@ export function RiskIntelligenceView({
               ? (zh ? '正向影响' : 'Positive')
               : `${event.score} · ${t(severity(event.score))}`}
           </Badge>
-          <Badge>{t(event.channel)}</Badge>
+          <Badge>{t(event.channel === 'market' ? 'demandSignal' : event.channel)}</Badge>
         </div>
         {includeTitle && <div className="map-popup-group-title"><EventText>{event.title[language]}</EventText></div>}
         <p><EventText>{event.summary[language]}</EventText></p>
@@ -480,12 +507,32 @@ export function RiskIntelligenceView({
       </div>
 
       <div className="stage-one-unified">
-        {/* Left rail: Compact Risk Event Selector */}
-        <aside className="risk-event-rail surface" aria-label={t('eventTab')}>
+        {/* Left rail: Top-level mode switch (Risk Events vs Prediction Markets) */}
+        <aside className="risk-event-rail surface" aria-label={marketOpen ? t('market') : t('eventTab')}>
+          <div className="rail-mode-switch" role="tablist" aria-label={zh ? '信号视图切换' : 'Signal view'}>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={!marketOpen}
+              className={`rail-mode-btn ${!marketOpen ? 'active' : ''}`}
+              onClick={() => { setMarketFocus(null); setRailView('events') }}
+            >
+              <span>{t('eventTab')}</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={marketOpen}
+              className={`rail-mode-btn ${marketOpen ? 'active' : ''}`}
+              onClick={() => { setHovered(null); setRailView('market') }}
+            >
+              <span>{t('market')}</span>
+            </button>
+          </div>
+          {marketOpen ? <PredictionRail state={state} focus={setMarketFocus} /> : <>
           <div className="rail-head">
             <div className="rail-title">
-              <h2>{t('eventTab')}</h2>
-              <Badge tone="plain">{zh ? `${filtered.length} 条` : filtered.length}</Badge>
+              <Badge tone="plain">{zh ? `${filtered.length} 条事件` : `${filtered.length} events`}</Badge>
               <div className="rail-title-actions">
                 <button className="rail-head-btn" aria-haspopup="dialog" onClick={() => setScoreModelOpen(true)}>
                   <Calculator size={13} />{zh ? '评分说明' : 'Score'}
@@ -531,12 +578,11 @@ export function RiskIntelligenceView({
 
           <div className="rail-channels">
             {([
-              { id: 'all', label: 'all', short: '全部' },
-              { id: 'maritime', label: 'geopolitics', short: '地缘与航道' },
-              { id: 'weather', label: 'weather', short: '气象与港口' },
-              { id: 'market', label: 'market', short: '市场' },
-            ] as const).map(({ id, label, short }) => {
-              const count = scopedEvents.filter(e => id === 'all' || e.channel === id || (id === 'maritime' && e.channel === 'policy')).length
+              { id: 'all', label: 'all' },
+              { id: 'news', label: 'geopolitics' },
+              { id: 'weather', label: 'weather' },
+            ] as const).map(({ id, label }) => {
+              const count = scopedEvents.filter(e => id === 'all' || signalGroup(e) === id).length
               return (
                 <button
                   key={id}
@@ -545,7 +591,7 @@ export function RiskIntelligenceView({
                   aria-pressed={channel === id}
                   className={`chip rail-channel-chip ${channel === id ? 'active' : ''}`}
                 >
-                  <span title={t(label)}>{zh ? short : t(label)}</span>
+                  <span title={t(label)}>{t(label)}</span>
                   <small className="tnum">{count}</small>
                 </button>
               )
@@ -628,6 +674,7 @@ export function RiskIntelligenceView({
               hiddenCount > 0 && <div className="empty">{t('noEvents')}</div>
             )}
           </div>
+          </>}
         </aside>
 
         {/* Risk map */}
