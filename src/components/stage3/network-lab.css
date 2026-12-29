@@ -1,0 +1,131 @@
+.mea {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 402px;
+  gap: 14px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.mea header,
+.mea h2,
+.mea header div,
+.mea button {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.mea header {
+  justify-content: space-between;
+  min-height: 52px;
+}
+.mea h2 {
+  font-weight: 650;
+  font-size: 16px;
+}
+.mea button {
+  padding: 6px 10px;
+  border-radius: 6px;
+  color: var(--primary-text);
+  font-weight: 550;
+}
+.mea button:hover,
+.mea button[aria-pressed='true'],
+.mea tr.current {
+  background: var(--primary-tint);
+}
+.mea-map {
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+.mea-map header,
+.mea section header {
+  padding: 0 16px;
+}
+.mea svg[viewBox='65 0 620 440'] {
+  width: 100%;
+  height: 420px;
+  min-height: 0;
+  flex: 1 1 420px;
+  background: var(--map-ocean);
+}
+.mea svg text {
+  font-size: 13px;
+  font-weight: 600;
+  paint-order: stroke;
+  stroke: var(--map-glass);
+  stroke-width: 3px;
+  stroke-linejoin: round;
+}
+.mea-pin,
+.mea tbody tr {
+  cursor: pointer;
+}
+.mea-pin:hover circle:first-of-type {
+  fill: var(--primary);
+  opacity: 0.2;
+}
+.mea p,
+.mea footer,
+.mea-flow div {
+  color: var(--muted);
+  font-size: 12px;
+}
+.mea footer,
+.mea section p {
+  padding: 10px 16px;
+}
+.mea aside {
+  padding: 15px 16px;
+}
+.mea aside p {
+  margin: 6px 0 10px;
+}
+.mea aside header {
+  border-top: 1px solid var(--border);
+  min-height: 43px;
+}
+.mea-list button {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 1fr 115px 50px 57px;
+  text-align: right;
+  color: var(--secondary);
+  font-weight: 400;
+}
+.mea-list strong {
+  text-align: left;
+}
+.mea-list button[aria-pressed='true'] {
+  color: var(--good);
+  background: var(--good-tint);
+}
+.mea-flow {
+  margin-top: 6px;
+}
+.mea section {
+  grid-column: 1/-1;
+}
+.mea table {
+  width: 100%;
+  text-align: right;
+}
+.mea :is(td, th) {
+  padding: 8px 14px;
+  border-block: 1px solid var(--border);
+  text-align: right;
+}
+.mea th {
+  color: var(--muted);
+  background: var(--elevated);
+  font-weight: 500;
+}
+.mea :is(td, th):nth-child(-n + 2) {
+  text-align: left;
+  max-width: 300px;
+}
+.mea td button {
+  padding: 0;
+}
+.mea tbody tr:hover {
+  background: var(--elevated);
+}

@@ -265,6 +265,8 @@ export interface AppState {
   simulationStatus: 'loading' | 'ready' | 'error'; simulationError: string | null
   lanes: ReferenceLane[]
   avoidanceOverrides?: string[]
+  meaPlans?: { name: string; ids: string[] }[]
+  meaHubs?: string[]
   decisionView: 'routes' | 'nodes'; laneId: string; avoidedAnchors: string[]; adoptedRoutes: Record<string, AdoptedRoute>; strategies: string[]
   routeSelection: Partial<Pick<RouteQuery, 'from' | 'to'>> & Pick<RouteQuery, 'modes' | 'via'>
   messages: CopilotMessage[]

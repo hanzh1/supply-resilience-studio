@@ -373,7 +373,8 @@ export default function App() {
                 setRouteSelection={setRouteSelection}
                 toggleAvoid={toggleAvoid}
                 adopt={adopt}
-                toggleStrategy={toggleStrategy}
+                savePlans={(meaPlans) => patch({ meaPlans })}
+                selectHubs={(meaHubs) => patch({ meaHubs })}
               />
             </Suspense>
           </div>

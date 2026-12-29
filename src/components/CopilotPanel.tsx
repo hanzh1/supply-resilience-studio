@@ -9,7 +9,7 @@ import {
   Sparkles,
   X,
 } from 'lucide-react'
-import { computeResilience, strategies } from '../services/scenarioCatalog'
+import { planNetwork, presets } from '../domain/meaPlanning'
 import { multimodalDataService } from '../services/multimodalDataService'
 import { currentRouteQuery, decisionSignature, planLabel, routeTitle } from '../services/routeDecisions'
 import { buildCompareModel, formatCostMultiplier, formatDeltaDays } from '../map/compare-model'
@@ -22,7 +22,6 @@ import {
   pressureLabels,
   simulationTracks,
 } from '../services/simulationContext'
-import { nodeScenarioBaseline } from '../services/nodeScenarioBaseline'
 import { pair, translator } from '../i18n'
 import { createId } from '../id'
 import type { AppState, CopilotAction, CopilotMessage, Localized, Stage } from '../types'
@@ -46,8 +45,8 @@ const prompts: Record<Stage | 'routes' | 'nodes' | 'atlas', { intent: string; la
   ],
   nodes: [
     { intent: 'inventory', label: pair('哪些仓库需要关注？', 'Which warehouses are at risk?') },
-    { intent: 'nodes', label: pair('试算塞拉莱前置仓', 'Evaluate the Salalah hub') },
-    { intent: 'selection', label: pair('查看已启用策略', 'Show active strategies') },
+    { intent: 'nodes', label: pair('当前仓网能承接多少需求？', 'Evaluate the Salalah hub') },
+    { intent: 'selection', label: pair('查看当前选择', 'Show active strategies') },
   ],
   atlas: [
     { intent: 'lanes', label: pair('查受影响线路', 'Show affected lanes') },
@@ -84,14 +83,8 @@ export async function buildCopilotReply(
     type: 'events',
     ids: state.events.slice(0, 3).map((event) => event.id),
   })
-  const mentionedStrategy =
-    strategies.find((strategy) => mentioned.includes(strategy.anchor) || mentioned.includes(strategy.id)) ??
-    strategies[0]
-  const node = action(
-    'node',
-    pair(`启用${mentionedStrategy.title.zh}`, `Enable ${mentionedStrategy.title.en}`),
-    { type: 'node', id: mentionedStrategy.id },
-  )
+  const chosen = state.meaHubs ?? presets[2].ids
+  const trial = planNetwork(chosen)
   const topic =
     intent ??
     (/重跑|重新|rerun|re-run|run simulation/.test(question.toLowerCase())
@@ -103,8 +96,7 @@ export async function buildCopilotReply(
           : /库存|缺货|inventory|stock|warehouse/.test(question.toLowerCase()) &&
               !/塞拉莱|salalah/.test(question.toLowerCase())
             ? 'inventory'
-            : /节点|塞拉莱|salalah|what.if|fujairah hub|node/.test(question.toLowerCase()) ||
-                mentionedStrategy !== strategies[0]
+            : /节点|仓网|承接|选仓|node/.test(question.toLowerCase())
               ? 'nodes'
               : /线路|lanes|expos/.test(question.toLowerCase()) && state.stage === 1
                 ? 'lanes'
@@ -132,11 +124,10 @@ export async function buildCopilotReply(
       option: decisionSignature(best),
     })
   const atRisk = branch?.warehouses.filter((w) => w.level !== 'healthy') ?? []
-  const { warehouses, dos, delay } = nodeScenarioBaseline(state.ontology, branch)
-  if ((topic === 'nodes' && !warehouses.length) || (topic === 'inventory' && !branch?.warehouses.length)) {
+  if (topic === 'inventory' && !branch?.warehouses.length) {
     return {
       id: createId(), role: 'assistant' as const,
-      text: '当前没有可用的 MiroFish 仓库评估数据，无法判断库存风险或试算节点策略。',
+      text: '当前没有可用的 MiroFish 仓库评估数据，无法判断库存风险或打开中东非仓网演示。',
       trace: 'MiroFish', actions: [], entities: [],
     }
   }
@@ -144,8 +135,6 @@ export async function buildCopilotReply(
     `当前已选 ${selected.length} 个事件，涉及 ${impacted.length} 条线路。`,
     `You have ${selected.length} selected events covering ${impacted.length} lanes.`,
   )
-  const evaluated = computeResilience(warehouses, [...new Set([...state.strategies, mentionedStrategy.id])], dos, delay)
-  const result = computeResilience(warehouses, state.strategies, dos, delay)
   const branchSummary = branch
     ? pair(
         `${simulationTracks[branch.track].zh}的可能性为${likelihoodLabels[branch.likelihood].zh}，时效影响 ${formatDelay(branch.delayDays, 'zh')}，成本压力${pressureLabels[branch.costPressure].zh}。${branch.summary.zh} ${branch.assessment?.zh ?? ''}`,
@@ -205,7 +194,7 @@ export async function buildCopilotReply(
               ? `Warehouses to watch: ${atRisk.map((w) => `${w.warehouse.en} (${inventoryLabels[w.level].en})`).join(', ')}.`
               : 'Every warehouse has a healthy inventory level in this branch.',
           ),
-      actions: [action('inventory', pair('试算节点策略', 'Try node strategies'), { type: 'playground', view: 'nodes' })],
+      actions: [action('inventory', pair('打开中东非仓网演示', 'Try node strategies'), { type: 'playground', view: 'nodes' })],
       entities: atRisk.flatMap((w) => (w.inventoryAnchor ? [w.inventoryAnchor] : [])),
     },
     routes: {
@@ -223,23 +212,20 @@ export async function buildCopilotReply(
     },
     nodes: {
       answer: pair(
-        `加入${mentionedStrategy.title.zh}后，韧性评分由当前 ${result.afterScore} 变为 ${evaluated.afterScore}，预计 SLA 为 ${evaluated.afterSla}%。`,
-        `With ${mentionedStrategy.title.en}, the resilience score moves from ${result.afterScore} to ${evaluated.afterScore} and estimated SLA is ${evaluated.afterSla}%.`,
+        `迪拜仓停运 Mock 试算中，当前选择${chosen.join('、') || '为空'}，需求覆盖率 ${trial.coverage.toFixed(1)}%，每日未承接 ${trial.gap} 单。90 天增量成本为 ${trial.cost} 万美元。`,
+        `Mock coverage: ${trial.coverage.toFixed(1)}%`,
       ),
-      actions: [node, next('playground')],
-      entities: [mentionedStrategy.anchor],
+      actions: [action('network', pair('打开仓网重构', 'Network'), { type: 'playground', view: 'nodes' })],
+      entities: [],
     },
     selection: {
       answer: pair(
-        `已采纳线路 · ${Object.values(state.adoptedRoutes).map(({query, option}) => planLabel(query, 'zh', state.lanes) + '（' + routeTitle(option).zh + '）').join('、') || '暂无'}。已启用节点策略 · ${strategies.filter(s => state.strategies.includes(s.id)).map(s => s.title.zh).join('、') || '暂无'}。`,
-        `${Object.keys(state.adoptedRoutes).length} adopted routes and ${state.strategies.length} active strategies.`,
+        `已采纳线路 · ${Object.values(state.adoptedRoutes).map(({query, option}) => planLabel(query, 'zh', state.lanes) + '（' + routeTitle(option).zh + '）').join('、') || '暂无'}。中东非试算选仓 · ${chosen.join('、') || '暂无'}。`,
+        `${Object.keys(state.adoptedRoutes).length} adopted routes and ${chosen.length} trial hubs.`,
       ),
       actions: [next('playground')],
       entities: [
         ...Object.keys(state.adoptedRoutes),
-        ...strategies
-          .filter((strategy) => state.strategies.includes(strategy.id))
-          .map((strategy) => strategy.anchor),
       ],
     },
     context: {
@@ -347,7 +333,7 @@ export function CopilotPanel({
             {state.selectedEventIds.length} {t('eventsSelected')}
           </Badge>
           {activePromptKey === 'routes' && <Badge>{planLabel(currentRouteQuery(state), state.language, state.lanes)}</Badge>}
-          {activePromptKey === 'nodes' && <Badge>{state.strategies.length} {t('active')}</Badge>}
+          {activePromptKey === 'nodes' && <Badge>{(state.meaHubs ?? presets[2].ids).length} 仓</Badge>}
         </div>
       </div>
       <div className="copilot-body" ref={body} aria-live="polite">

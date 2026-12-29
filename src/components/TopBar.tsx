@@ -1,3 +1,4 @@
+import { presets } from '../domain/meaPlanning'
 import {
   Activity,
   ArrowRight,
@@ -42,7 +43,7 @@ export function TopBar({
 }) {
   const t = translator(state.language)
   const adoptedCount = Object.keys(state.adoptedRoutes).length
-  const strategyCount = state.strategies.length
+  const strategyCount = state.meaHubs?.length ?? (state.decisionView === 'nodes' ? presets[2].ids.length : 0)
   const playgroundCount = adoptedCount + strategyCount
   const progress = state.runProgress ?? state.simulation?.rounds.length ?? 0
   const simulationLabel = state.simulationError ? '推演失败'
@@ -114,7 +115,7 @@ export function TopBar({
             <small>
               {playgroundCount > 0
                 ? state.language === 'zh'
-                  ? `${adoptedCount} 采纳 · ${strategyCount} 试算`
+                  ? `${adoptedCount} 采纳 · ${strategyCount} 仓试算`
                   : `${adoptedCount} adopted · ${strategyCount} what-if`
                 : state.language === 'zh'
                   ? '路径与节点试算'
