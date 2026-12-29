@@ -1,7 +1,17 @@
 import { historyPoints, yesToken } from '../../../scripts/market-history'
-import { expect, test } from 'vitest'
-import { fromKalshi, fromPoly } from '../../../scripts/prediction-api'
-import { dailyTrend, groupQuotes, marketPathMatches, matchTopic, midpoint } from '../predictions'
+import { expect, test, vi } from 'vitest'
+import { collectFeed, predictionStore, fromKalshi, fromPoly } from '../../../scripts/prediction-api'
+import {
+  conditionLabel,
+  dailyLabel,
+  previewQuotes,
+  sameWeeklyCondition,
+  dailyTrend,
+  groupQuotes,
+  marketPathMatches,
+  matchTopic,
+  midpoint,
+} from '../predictions'
 import type { OntologyGraph, ReferenceLane } from '../../types'
 
 const now = new Date('2026-12-29T08:00:00Z')
@@ -130,4 +140,104 @@ test('card change distinguishes flat prices from incomplete or stale history', (
   expect(dailyTrend({ end, points: [last] }).change).toBeNull()
   expect(dailyTrend({ end, points: [start] }).change).toBeNull()
   expect(dailyTrend({ end, points: [] }).change).toBeNull()
+})
+
+test('pairs equivalent weekly PortWatch thresholds before optimizing price distance', () => {
+  const a = { ...fromPoly([poly], now)[0], rule: 'IMF PortWatch transit calls at least 18' }
+  const b = {
+    ...fromKalshi('KXHORMUZWEEKLY', [kalshi], now)[0],
+    rule: 'IMF PortWatch transit calls above 17 from Dec 28',
+  }
+  const other = {
+    ...b,
+    id: 'other',
+    bid: 0.49,
+    ask: 0.51,
+    rule: 'IMF PortWatch transit calls above 18 from Dec 28',
+    condition: '＞18 次',
+  }
+  expect(previewQuotes([a, b, other])).toEqual([a, b])
+  expect(conditionLabel(b)).toBe('≥18 次')
+  expect(sameWeeklyCondition(a, other)).toBe(false)
+  expect(sameWeeklyCondition(a, { ...b, window: 'other' })).toBe(false)
+  expect(sameWeeklyCondition(a, { ...b, rule: 'other' })).toBe(false)
+  expect(previewQuotes([a, other])).toEqual([a, other])
+})
+test('uses the actual chokepoint independently of a multi-anchor news event or missing graph node', async () => {
+  const { anchors, lanes } = await import('../scenarioCatalog')
+  const { fixtureCatalog } = await import('./simulationFixture')
+  expect(matchTopic('suez', fixtureCatalog.ontology, lanes, anchors).anchor?.id).toBe('chokepoint:suez-canal')
+  expect(matchTopic('malacca', null, lanes, anchors).anchor?.id).toBe('chokepoint:strait-of-malacca')
+})
+test('resolves geographic code aliases and counts a multimodal lane once', () => {
+  const anchor = {
+    id: 'custom',
+    kind: 'chokepoint',
+    name: { zh: '自定义', en: 'other' },
+    lon: 32,
+    lat: 30,
+    region: null,
+    codes: { mrgid: 4277 },
+  }
+  const route = { confidence: 'high', anchor_exposure: { custom: 'alt_only' as const }, paths: [] }
+  const lane = { id: 'x', origin: 'a', destination: 'b', modes: { 'sea-air': route, 'sea-land': route } }
+  const m = matchTopic('suez', null, [lane], { custom: anchor })
+  expect(m.anchor).toEqual(anchor)
+  expect(m.links.map((l) => l.mode)).toEqual(['sea-air', 'sea-land'])
+  expect(m.rows).toEqual([{ id: 'x', label: '仅备选', entries: m.links }])
+  expect(marketPathMatches(m.links[0], { routeRole: 'primary' })).toBe(false)
+})
+test('one failed query leaves other real-source adapter results available', async () => {
+  const feed = await collectFeed(async (url) => {
+    if (url.includes('q=Suez')) throw Error()
+    return {
+      ok: true,
+      status: 200,
+      body: null,
+      json: async () => ({
+        events: url.includes('q=Hormuz') ? [poly] : [],
+        markets: url.includes('KXHORMUZWEEKLY') ? [kalshi] : [],
+      }),
+    }
+  }, now)
+  expect(feed.errors).toEqual(['Polymarket · Suez'])
+  expect(feed.quotes.map((q) => q.platform).sort()).toEqual(['Kalshi', 'Polymarket'])
+})
+test('history lookup stays independent of feed expiry, coalescing, partial refresh and retry', async () => {
+  vi.useFakeTimers()
+  try {
+    vi.setSystemTime(now)
+    const [q] = fromPoly([poly], now)
+    const collect = vi.fn(async () => ({ fetchedAt: new Date().toISOString(), quotes: [q], errors: [] as string[] }))
+    const store = predictionStore(collect)
+    expect(store.find(q.platform, q.id)).toBeUndefined()
+    await Promise.all([store.feed(), store.feed()])
+    vi.advanceTimersByTime(61000)
+    expect(store.find(q.platform, q.id)).toBe(q)
+    expect(collect).toHaveBeenCalledTimes(1)
+    collect.mockResolvedValueOnce({ fetchedAt: new Date().toISOString(), quotes: [], errors: ['failed'] })
+    await store.feed()
+    expect(store.find(q.platform, q.id)).toBe(q)
+    await store.feed()
+    expect(collect).toHaveBeenCalledTimes(2)
+    vi.advanceTimersByTime(16000)
+    await store.feed()
+    expect(collect).toHaveBeenCalledTimes(3)
+    vi.advanceTimersByTime(901000)
+    expect(store.find(q.platform, q.id)).toBeUndefined()
+  } finally {
+    vi.useRealTimers()
+  }
+})
+test('uses the same complete hours for the card and detail change', () => {
+  const data = {
+    end: 87000,
+    points: [
+      { time: 0, value: 0.4 },
+      { time: 86400, value: 0.44 },
+      { time: 86500, value: 0.6 },
+    ],
+  }
+  expect(dailyLabel(data)).toBe('+4 pp')
+  expect(dailyLabel({ ...data, points: data.points.slice(1) })).toBe('不足 24h')
 })

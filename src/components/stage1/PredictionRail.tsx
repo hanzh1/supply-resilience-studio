@@ -2,10 +2,18 @@ import { MarketHistoryChart, MiniTrend } from './MarketHistoryChart'
 import { useEffect, useMemo, useState } from 'react'
 import { RefreshCw, ChevronRight, HelpCircle } from 'lucide-react'
 import { topics, signals, type PredictionFeed, type Quote, type Topic } from '../../contracts/predictions'
-import { groupQuotes, matchTopic, midpoint } from '../../services/predictions'
+import {
+  groupQuotes,
+  matchTopic,
+  midpoint,
+  conditionLabel,
+  previewQuotes,
+  sameWeeklyCondition,
+} from '../../services/predictions'
 import { anchors, laneLabel } from '../../services/scenarioCatalog'
 import type { AppState } from '../../types'
 import { translator } from '../../i18n'
+import { modeTitle } from '../../map/mode-labels'
 import { Modal } from '../ui'
 import './predictions.css'
 
@@ -44,20 +52,11 @@ function compactDeadline(list: Quote[]) {
     .sort((a, b) => a[0].localeCompare(b[0]))
   if (!dates.length) return '截止条件'
   const [, , month, day] = dates[0]
-  return `${month}/${day} 截止`
+  return `最近截止 ${month}/${day}`
 }
 function compactTime(iso: string) {
   const d = new Date(iso)
   return Number.isNaN(d.getTime()) ? '' : d.toTimeString().slice(0, 5)
-}
-function previews(list: Quote[]) {
-  return (['Polymarket', 'Kalshi'] as const).flatMap((platform) => {
-    const rows = list.filter((q) => q.platform === platform)
-    if (!rows.length) return []
-    if (rows[0].signal !== 'weekly') return [rows[0]]
-    const distance = (q: Quote) => Math.abs((midpoint(q) ?? 2) - 0.5)
-    return [rows.reduce((a, b) => (distance(a) <= distance(b) ? a : b))]
-  })
 }
 export function PredictionRail({ state, focus }: { state: AppState; focus: (topic: Topic | null) => void }) {
   const [feed, setFeed] = useState<PredictionFeed>()
@@ -104,6 +103,7 @@ export function PredictionRail({ state, focus }: { state: AppState; focus: (topi
     () =>
       groupQuotes(feed?.quotes ?? []).map((g) => ({
         ...g,
+        previews: previewQuotes(g.list),
         ...matchTopic(g.topic, state.ontology, state.lanes, anchors),
       })),
     [feed, state.ontology, state.lanes],
@@ -144,7 +144,8 @@ export function PredictionRail({ state, focus }: { state: AppState; focus: (topi
         </div>
         {showHelp && (
           <small className="pm-help-note">
-            概率取 Yes 买卖中点；24h 变化按整点计算（pp 为百分点）；约每分钟自动刷新。
+            当前概率取 Yes 买卖中点，≈ 表示价差较大。24h 变化按整点计算，pp
+            为百分点。周通行量优先对齐统计期、来源与最低次数。
           </small>
         )}
       </div>
@@ -166,6 +167,8 @@ export function PredictionRail({ state, focus }: { state: AppState; focus: (topi
             key={g.key}
             onMouseEnter={() => focus(g.topic)}
             onMouseLeave={() => focus(null)}
+            onFocus={() => focus(g.topic)}
+            onBlur={() => focus(null)}
             onClick={() => {
               focus(null)
               setDetail(g.key)
@@ -174,20 +177,20 @@ export function PredictionRail({ state, focus }: { state: AppState; focus: (topi
             <div className="pm-card-head">
               <strong>{title(g)}</strong>
               <span className="pm-card-head-right">
-                <span
-                  className="pm-window-badge"
-                  title={g.signal === 'weekly' ? g.window : '最近截止条件'}
-                >
+                <span className="pm-window-badge" title={g.signal === 'weekly' ? g.window : '最近截止条件'}>
                   {g.signal === 'weekly' ? compactWindow(g.window) : compactDeadline(g.list)}
                 </span>
                 <ChevronRight size={14} className="pm-chevron" />
               </span>
             </div>
+            {g.previews.length === 2 && !sameWeeklyCondition(g.previews[0], g.previews[1]) && (
+              <small className="pm-different">{g.signal === 'weekly' ? '两平台条件不同' : '各平台独立结算'}</small>
+            )}
             <div className="pm-lines">
-              {previews(g.list).map((q) => (
+              {g.previews.map((q) => (
                 <div className="pm-line" key={q.platform + q.id}>
                   <div className="pm-contract">
-                    <span className="pm-cond">{q.condition}</span>
+                    <span className="pm-cond">{conditionLabel(q)}</span>
                     <small className="pm-platform" data-platform={q.platform}>
                       {q.platform}
                     </small>
@@ -201,14 +204,12 @@ export function PredictionRail({ state, focus }: { state: AppState; focus: (topi
               ))}
             </div>
             <div className="pm-card-foot">
-              {g.links.length > 0 ? (
-                <span className="pm-foot-impact">
-                  {g.links.every((l) => l.label === '仅备选') ? '仅备选' : '影响'} {g.links.length} 条线路
-                </span>
-              ) : g.nodes.length > 0 ? (
-                <span>关联 {g.nodes.map((n) => n.name.zh).join('、')}</span>
-              ) : (
-                <span className="pm-foot-none">暂无关联线路</span>
+              <span className="pm-foot-impact">
+                {g.rows.length ? '关联 ' + g.rows.length + ' 条线路' : '暂无关联线路'}
+              </span>
+              <span>{g.breakdown}</span>
+              {g.nodes.some((n) => n.name.zh !== topics[g.topic]) && (
+                <span className="pm-node-names">节点 · {g.nodes.map((n) => n.name.zh).join('、')}</span>
               )}
             </div>
           </button>
@@ -221,22 +222,26 @@ export function PredictionRail({ state, focus }: { state: AppState; focus: (topi
           close={() => setDetail(undefined)}
           className="pm-modal"
         >
-          <MarketHistoryChart key={selected.key} list={selected.list} defaults={previews(selected.list)} />
+          <MarketHistoryChart key={selected.key} list={selected.list} defaults={selected.previews} />
           <div className="pm-links">
             <div className="pm-links-head">
               <div>
                 <strong>图谱节点</strong> {selected.nodes.map((n) => n.name.zh).join('、') || '暂无精确匹配'}
               </div>
-              {selected.links.length === 0 && <span className="pm-links-empty">关联线路 · 0 条</span>}
+              {selected.rows.length === 0 && <span className="pm-links-empty">关联线路 · 0 条</span>}
             </div>
-            {selected.links.length > 0 && (
+            {selected.rows.length > 0 && (
               <details>
-                <summary>关联线路 · {selected.links.length} 条</summary>
+                <summary>关联线路 · {selected.rows.length} 条</summary>
                 <div className="pm-lane-grid">
-                  {selected.links.map((l) => (
+                  {selected.rows.map((l) => (
                     <div key={l.id} className="pm-lane-item">
                       <span>{laneLabel(l.id, state.language, state.lanes)}</span>
-                      <small>{l.label}</small>
+                      <small>
+                        {l.label === '多种路径'
+                          ? l.entries.map((e) => modeTitle(e.mode, state.language) + ' · ' + e.label).join(' / ')
+                          : l.entries.map((e) => modeTitle(e.mode, state.language)).join('、') + ' · ' + l.label}
+                      </small>
                     </div>
                   ))}
                 </div>
@@ -245,9 +250,9 @@ export function PredictionRail({ state, focus }: { state: AppState; focus: (topi
           </div>
           <p>
             {selected.signal === 'weekly'
-              ? `${selected.window} 累计通行次数（共 ${selected.list.length} 份合约）。卡片选取各平台中点最接近 50% 的阈值。`
+              ? `${selected.window} 累计通行次数（共 ${selected.list.length} 份合约）。整数次数统一为最低通行次数，优先展示同一来源、同一周、同一阈值的双边报价。`
               : `按平台列出各截止条件（共 ${selected.list.length} 份合约）。`}
-            各平台独立结算，点击合约查看规则；24 小时量按平台原值展示。
+            各平台独立结算，点击合约查看规则。24 小时量按平台原值展示。
           </p>
           <div className="pm-table">
             <div className="pm-row pm-row-head">
@@ -263,7 +268,7 @@ export function PredictionRail({ state, focus }: { state: AppState; focus: (topi
                   <span className="pm-row-label">
                     <ChevronRight size={13} className="pm-row-caret" />
                     <span>
-                      {q.platform} · {q.condition}
+                      {q.platform} · {conditionLabel(q)}
                       {midpoint(q) === null && <small className="pm-warning"> 暂缺报价</small>}
                     </span>
                   </span>

@@ -1,7 +1,7 @@
 import { useEffect, useState, useRef } from 'react'
 import type { Quote, MarketHistory } from '../../contracts/predictions'
 
-import { dailyTrend } from '../../services/predictions'
+import { dailyTrend, dailyLabel, sameWeeklyCondition, conditionLabel } from '../../services/predictions'
 
 const pct = (n: number) => Number((n * 100).toFixed(2)) + '%'
 function stamp(t: number) {
@@ -10,13 +10,14 @@ function stamp(t: number) {
 }
 function Plot({ data, hours }: { data: MarketHistory; hours: number }) {
   const [hover, setHover] = useState<number>()
-  const points = data.points.filter((p) => p.time >= data.end - hours * 3600)
+  const daily = hours === 24 ? dailyTrend(data) : undefined
+  const points = daily?.points ?? data.points.filter((p) => p.time >= data.end - hours * 3600)
   if (!points.length) return <div className="pm-placeholder">该时段暂无有效历史报价</div>
   const first = points[0],
     last = points[points.length - 1]
   const current = points.find((p) => p.time === hover) ?? last
-  const end = Math.ceil(data.end / 3600) * 3600
-  const span = Math.max(14400, Math.ceil((end - first.time) / 14400) * 14400)
+  const end = daily?.end ?? Math.ceil(data.end / 3600) * 3600
+  const span = daily ? 86400 : Math.max(14400, Math.ceil((end - first.time) / 14400) * 14400)
   const start = end - span
   const x = (t: number) => 48 + (610 * (t - start)) / span
   const prices = points.map((p) => p.value * 100)
@@ -32,7 +33,13 @@ function Plot({ data, hours }: { data: MarketHistory; hours: number }) {
       <div className="pm-readout">
         <strong>{pct(current.value)}</strong>
         <span>{stamp(current.time)}</span>
-        <span>{points.length > 1 ? '首末变化 ' + (delta > 0 ? '+' : '') + delta + ' 个百分点' : '仅 1 个有效点'}</span>
+        <span>
+          {daily
+            ? '24h 变化 · ' + dailyLabel(data)
+            : points.length > 1
+              ? '首末变化 ' + (delta > 0 ? '+' : '') + delta + ' 个百分点'
+              : '仅 1 个有效点'}
+        </span>
       </div>
       <svg
         viewBox="0 0 682 176"
@@ -175,7 +182,10 @@ export function MarketHistoryChart({ list, defaults }: { list: Quote[]; defaults
                 key={d.platform}
                 aria-pressed={q.platform === d.platform}
                 onClick={() => {
-                  if (d.platform !== q.platform) setId(d.id)
+                  if (d.platform !== q.platform)
+                    setId(
+                      list.find((other) => other.platform === d.platform && sameWeeklyCondition(q, other))?.id ?? d.id,
+                    )
                 }}
               >
                 {d.platform}
@@ -192,7 +202,7 @@ export function MarketHistoryChart({ list, defaults }: { list: Quote[]; defaults
             .filter((c) => c.platform === q.platform)
             .map((c) => (
               <option key={c.id} value={c.id}>
-                {c.condition}
+                {conditionLabel(c)}
               </option>
             ))}
         </select>
@@ -221,29 +231,23 @@ export function MiniTrend({ quote }: { quote: Quote }) {
         <small>{error ? '历史获取失败' : '加载趋势…'}</small>
       </div>
     )
-  const { points, start, end, change } = dailyTrend(data)
+  const trend = dailyTrend(data)
+  const { points, start, end, change } = trend
   const values = points.map((p) => p.value)
   const low = Math.min(...values),
     high = Math.max(...values)
   const coords = points.map((p) => ({
     x: 3 + ((p.time - start) / 86400) * 94,
-    y: 15 - ((p.value - (low + high) / 2) / Math.max(0.02, high - low)) * 23,
+    y: 15 - ((p.value - (low + high) / 2) / Math.max(0.2, high - low)) * 23,
   }))
   const path = coords
     .map(({ x, y }, i) => (!i || points[i].time - points[i - 1].time > 5400 ? 'M' : 'L') + x + ' ' + y)
     .join(' ')
-  const label =
-    change === null
-      ? !points.length
-        ? '暂无记录'
-        : data.points[0].time > start
-          ? '不足 24h'
-          : '缺少报价'
-      : (change > 0 ? '+' : '') + change + ' pp'
+  const label = dailyLabel(data, trend)
   const title =
     quote.platform +
     ' · ' +
-    quote.condition +
+    conditionLabel(quote) +
     ' · ' +
     stamp(start) +
     ' – ' +

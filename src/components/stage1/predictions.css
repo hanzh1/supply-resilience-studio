@@ -51,7 +51,10 @@
   color: var(--text);
   font-size: 13px;
   cursor: pointer;
-  transition: border-color 0.15s, background 0.15s, box-shadow 0.15s;
+  transition:
+    border-color 0.15s,
+    background 0.15s,
+    box-shadow 0.15s;
 }
 .pm-card:hover,
 .pm-card:focus-visible {
@@ -419,4 +422,26 @@ summary.pm-row:hover {
   .pm-mini svg {
     height: 20px;
   }
+}
+.pm-card-foot {
+  flex-wrap: wrap;
+  column-gap: 6px;
+  row-gap: 3px;
+}
+.pm-node-names {
+  flex-basis: 100%;
+  overflow-wrap: anywhere;
+}
+.pm-card .pm-different {
+  font-size: 11.5px;
+  color: var(--high);
+  line-height: 1.2;
+}
+.pm-lane-item small {
+  max-width: 58%;
+  text-align: right;
+}
+.pm-map-note {
+  color: var(--muted);
+  font-size: 12px;
 }

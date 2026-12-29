@@ -227,17 +227,10 @@ export function RiskIntelligenceView({
     [marketOpen, marketFocus, state.ontology, state.lanes],
   )
   const marketLinks = marketMatch?.links ?? null
+  const marketAnchor = marketMatch?.anchor
+  const marketBackupOnly = Boolean(marketLinks?.length && marketLinks.every(link => link.label === '仅备选'))
   const hoveredMapId = useMemo(() => {
-    if (marketMatch) {
-      const anchorSet = new Set(marketMatch.nodes.flatMap(n => n.anchors))
-      const riskOwner = riskGroups.find(group =>
-        group.events.some(event => anchorSet.has(event.primaryAnchor ?? '') || event.anchors.some(a => anchorSet.has(a))),
-      )
-      if (riskOwner) return riskOwner.id
-      const chokeId = avoidanceIds.find(id => anchorSet.has(id))
-      if (chokeId) return chokeId
-      return null
-    }
+    if (marketMatch) return marketMatch.anchor?.id ?? null
     if (!hovered) return null
     if (riskGroups.some(group => group.id === hovered)) return hovered
     const owner = riskGroups.find(group => group.events.some(event => event.id === hovered))
@@ -247,7 +240,7 @@ export function RiskIntelligenceView({
     .filter(item => currentMode === 'all' || item.mode === currentMode), [hoveredEvents, currentMode, marketLinks])
   const selectedRouteObj = visibleRoutes.find(route => route.routeId === selectedRoute)
   const focusedLaneId = selectedRouteObj?.laneId ?? selectedLaneId
-  const hasFocus = Boolean(focused.length || hoveredLane || selectedLaneId || selectedRoute)
+  const hasFocus = Boolean((focused.length && !marketBackupOnly) || hoveredLane || selectedLaneId || selectedRoute)
   const legUsage = useMemo(() => countPathsByLeg(visibleRoutes), [visibleRoutes])
   const routes = useMemo<MapRoute[]>(() => visibleRoutes.map(route => {
     const id = route.laneId!
@@ -423,7 +416,18 @@ export function RiskIntelligenceView({
   ]
 
   const markers: MapOverlay[] = [
-    ...baseMarkers,
+    ...baseMarkers.filter(marker => !marketAnchor || (
+      marker.id !== marketAnchor.id && !(marker.kind === 'risk' &&
+        Math.hypot(marker.point[0] - marketAnchor.lon!, marker.point[1] - marketAnchor.lat!) < 0.1)
+    )),
+    ...(marketAnchor ? [{
+      id: marketAnchor.id,
+      point: [marketAnchor.lon!, marketAnchor.lat!] as Coordinates,
+      label: marketAnchor.name[language],
+      node: anchorGraphNode(marketAnchor),
+      kind: marketAnchor.kind === 'airspace' ? 'node' as const : 'choke' as const,
+      selected: true,
+    }] : []),
     ...(selectedRouteObj?.waypoints ?? [])
       .filter(wp => !baseMarkers.some(marker =>
         (marker.kind === 'hub' || marker.kind === 'choke') &&
@@ -684,6 +688,7 @@ export function RiskIntelligenceView({
               <div className="section-title">
                 <Globe2 size={16} className="section-head-icon" />
                 <h2>{pair('风险地图', 'Situation Map & Impacted Existing Lanes')[language]}</h2>
+                {marketBackupOnly && <small className="pm-map-note">仅关联备选路径，地图展示主路径</small>}
                 {(context?.error || Object.values(errors).some(Boolean)) && (
                   <small role="status">{zh ? '部分地图数据加载失败' : 'Some map data failed to load'}</small>
                 )}

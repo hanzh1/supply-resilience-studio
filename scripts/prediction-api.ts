@@ -130,6 +130,74 @@ export function fromPoly(events: PolyEvent[], now: Date): Quote[] {
     })
   })
 }
+export async function collectFeed(
+  request: (
+    url: string,
+    signal: AbortSignal,
+  ) => Promise<Pick<Awaited<ReturnType<typeof fetch>>, 'ok' | 'status' | 'json' | 'body'>>,
+  now = new Date(),
+): Promise<PredictionFeed> {
+  const quotes = new Map<string, Quote>()
+  const errors: string[] = []
+  const deadline = AbortSignal.timeout(25000)
+  async function batch(poly: boolean, keys: string[]) {
+    for (const key of keys) {
+      const url = poly
+        ? 'https://gamma-api.polymarket.com/public-search?events_status=active&limit_per_type=30&q=' +
+          encodeURIComponent(key)
+        : kalshi + '?limit=1000&status=open&series_ticker=' + key
+      try {
+        let response = await request(url, AbortSignal.any([deadline, AbortSignal.timeout(8000)]))
+        if (response.status === 429) {
+          await response.body?.cancel()
+          await new Promise((resolve) => setTimeout(resolve, 1500))
+          response = await request(url, deadline)
+        }
+        if (!response.ok) {
+          await response.body?.cancel()
+          throw new Error(String(response.status))
+        }
+        const data = (await response.json()) as { events: PolyEvent[]; markets: KalshiMarket[] }
+        const list = poly ? fromPoly(data.events, now) : fromKalshi(key, data.markets, now)
+        for (const q of list) quotes.set(q.platform + q.id, q)
+      } catch (err) {
+        const status = err instanceof Error && /^\d{3}$/.test(err.message) ? ' HTTP ' + err.message : ''
+        errors.push((poly ? 'Polymarket' : 'Kalshi') + ' · ' + key + status)
+      }
+    }
+  }
+  await Promise.all([batch(true, searches), batch(false, Object.keys(series))])
+  return { fetchedAt: now.toISOString(), quotes: [...quotes.values()], errors }
+}
+
+// Keep recently advertised IDs available to open cards across partial refreshes.
+// History lookup never starts a feed refresh or accepts arbitrary upstream URLs.
+export function predictionStore(collect: () => Promise<PredictionFeed>) {
+  const contracts = new Map<string, { quote: Quote; expires: number }>()
+  let cached: PredictionFeed | undefined
+  let pending: Promise<PredictionFeed> | undefined
+  function find(platform: string | null, id: string | null) {
+    const entry = contracts.get(platform + ':' + id)
+    return entry && entry.expires > Date.now() ? entry.quote : undefined
+  }
+  async function feed() {
+    if (cached && Date.now() - Date.parse(cached.fetchedAt) < (cached.errors.length ? 15000 : 60000)) return cached
+    pending ??= collect()
+      .then((result) => {
+        const now = Date.now()
+        for (const [key, item] of contracts) if (item.expires <= now) contracts.delete(key)
+        for (const quote of result.quotes)
+          contracts.set(quote.platform + ':' + quote.id, { quote, expires: now + 900000 })
+        cached = result
+        return result
+      })
+      .finally(() => {
+        pending = undefined
+      })
+    return pending
+  }
+  return { feed, find }
+}
 export function predictionApi(env: Record<string, string>): Plugin {
   const httpProxy = env.http_proxy || env.HTTP_PROXY
   const dispatcher = new EnvHttpProxyAgent({
@@ -137,46 +205,8 @@ export function predictionApi(env: Record<string, string>): Plugin {
     httpsProxy: env.https_proxy || env.HTTPS_PROXY || httpProxy,
     noProxy: env.no_proxy || env.NO_PROXY,
   })
-  async function collect(): Promise<PredictionFeed> {
-    const now = new Date()
-    const quotes = new Map<string, Quote>()
-    const errors: string[] = []
-    const deadline = AbortSignal.timeout(25000)
-    async function batch(poly: boolean, keys: string[]) {
-      for (const key of keys) {
-        const url = poly
-          ? 'https://gamma-api.polymarket.com/public-search?events_status=active&limit_per_type=30&q=' +
-            encodeURIComponent(key)
-          : kalshi + '?limit=1000&status=open&series_ticker=' + key
-        try {
-          let response = await fetch(url, {
-            dispatcher,
-            signal: AbortSignal.any([deadline, AbortSignal.timeout(8000)]),
-          })
-          if (response.status === 429) {
-            await response.body?.cancel()
-            await new Promise((resolve) => setTimeout(resolve, 1500))
-            response = await fetch(url, { dispatcher, signal: deadline })
-          }
-          if (!response.ok) {
-            await response.body?.cancel()
-            throw new Error(String(response.status))
-          }
-          const data = (await response.json()) as { events: PolyEvent[]; markets: KalshiMarket[] }
-          const list = poly ? fromPoly(data.events, now) : fromKalshi(key, data.markets, now)
-          for (const q of list) quotes.set(q.platform + q.id, q)
-        } catch (err) {
-          const status = err instanceof Error && /^\d{3}$/.test(err.message) ? ' HTTP ' + err.message : ''
-          errors.push((poly ? 'Polymarket' : 'Kalshi') + ' · ' + key + status)
-        }
-      }
-    }
-    await Promise.all([batch(true, searches), batch(false, Object.keys(series))])
-    return { fetchedAt: now.toISOString(), quotes: [...quotes.values()], errors }
-  }
   const history = historyLoader(dispatcher)
-  let pending: Promise<PredictionFeed> | undefined
-  let cached: PredictionFeed | undefined
+  const store = predictionStore(() => collectFeed((url, signal) => fetch(url, { dispatcher, signal })))
   const serve: Connect.NextHandleFunction = async (req, res, next) => {
     if (req.method !== 'GET' || !req.url?.startsWith('/api/prediction-markets')) return next()
     const url = new URL(req.url, 'http://localhost')
@@ -185,16 +215,8 @@ export function predictionApi(env: Record<string, string>): Plugin {
     res.setHeader('Content-Type', 'application/json; charset=utf-8')
     res.setHeader('Cache-Control', 'no-store')
     try {
-      if (!cached || Date.now() - Date.parse(cached.fetchedAt) > (cached.errors.length ? 15000 : 60000)) {
-        pending ??= collect().finally(() => {
-          pending = undefined
-        })
-        cached = await pending
-      }
       if (isHistory) {
-        const q = cached.quotes.find(
-          (q) => q.platform === url.searchParams.get('platform') && q.id === url.searchParams.get('id'),
-        )
+        const q = store.find(url.searchParams.get('platform'), url.searchParams.get('id'))
         if (!q || (q.platform === 'Polymarket' && !q.yesToken)) {
           res.statusCode = 404
           res.end('{}')
@@ -203,7 +225,7 @@ export function predictionApi(env: Record<string, string>): Plugin {
         res.end(JSON.stringify(await history(q)))
         return
       }
-      res.end(JSON.stringify(cached))
+      res.end(JSON.stringify(await store.feed()))
     } catch {
       res.statusCode = 502
       res.end('{}')
