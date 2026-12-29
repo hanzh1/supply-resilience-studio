@@ -14,7 +14,7 @@ import type { MirofishEvidenceFile, MirofishGraphFile, MirofishSnapshotFile } fr
 const events = buildRecentNewsEvents(lanes)
 
 describe('mirofishAdapter', () => {
-  it('projects the default MiroFish 3-JSON dataset into 29 ontology nodes and 14 agent personas', () => {
+  it('projects the default MiroFish 3-JSON dataset into 33 ontology nodes and 14 agent personas', () => {
     const { ontology, personas } = adaptMirofishDataset(
       {
         evidence: defaultEvidence as unknown as MirofishEvidenceFile,
@@ -25,7 +25,7 @@ describe('mirofishAdapter', () => {
       { anchors, lanes, sites },
     )
 
-    expect(ontology.nodes).toHaveLength(29)
+    expect(ontology.nodes).toHaveLength(33)
     expect(personas).toHaveLength(14)
     expect(ontology.fictionalDisclaimer).toContain('fictional=true')
 

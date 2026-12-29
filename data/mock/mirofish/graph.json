@@ -546,6 +546,42 @@
           "note": "临时航路避让将延长飞行时间并压缩可用货机时隙",
           "source_id": "SRC_AIR_ME_FIR"
         }
+      },
+      {
+        "id": "MKT_UAE",
+        "type": "市场",
+        "summary": "迪拜 JAFZA 保税仓向阿联酋市场供货。",
+        "props": {
+          "name": "阿联酋市场",
+          "country": "阿联酋"
+        }
+      },
+      {
+        "id": "MKT_SA",
+        "type": "市场",
+        "summary": "利雅得完税分拨仓向沙特市场供货。",
+        "props": {
+          "name": "沙特市场",
+          "country": "沙特阿拉伯"
+        }
+      },
+      {
+        "id": "MKT_OMN",
+        "type": "市场",
+        "summary": "塞拉莱前置缓冲仓向阿曼市场供货。",
+        "props": {
+          "name": "阿曼市场",
+          "country": "阿曼"
+        }
+      },
+      {
+        "id": "MKT_EG",
+        "type": "市场",
+        "summary": "开罗区域分拨仓向埃及市场供货。",
+        "props": {
+          "name": "埃及市场",
+          "country": "埃及"
+        }
       }
     ],
     "edges": [
@@ -1199,6 +1235,46 @@
           "basis": "香港→迪拜全货机航路经过中东 FIR 空域",
           "derived_from": "SUPPLIES_PORT_HKG_AIR_PORT_DXB_AIR"
         }
+      },
+      {
+        "id": "SUPPLIES_WH_UAE_DXB_MKT_UAE",
+        "type": "SUPPLIES",
+        "from": "WH_UAE_DXB",
+        "to": "MKT_UAE",
+        "fact": "迪拜 JAFZA 保税仓向阿联酋市场供货。",
+        "props": {
+          "mode": "road"
+        }
+      },
+      {
+        "id": "SUPPLIES_WH_SA_RUH_MKT_SA",
+        "type": "SUPPLIES",
+        "from": "WH_SA_RUH",
+        "to": "MKT_SA",
+        "fact": "利雅得完税分拨仓向沙特市场供货。",
+        "props": {
+          "mode": "road"
+        }
+      },
+      {
+        "id": "SUPPLIES_WH_GCC_OMN_MKT_OMN",
+        "type": "SUPPLIES",
+        "from": "WH_GCC_OMN",
+        "to": "MKT_OMN",
+        "fact": "塞拉莱前置缓冲仓向阿曼市场供货。",
+        "props": {
+          "mode": "road"
+        }
+      },
+      {
+        "id": "SUPPLIES_WH_EG_CAI_MKT_EG",
+        "type": "SUPPLIES",
+        "from": "WH_EG_CAI",
+        "to": "MKT_EG",
+        "fact": "开罗区域分拨仓向埃及市场供货。",
+        "props": {
+          "mode": "road"
+        }
       }
     ]
   },
@@ -1323,13 +1399,19 @@
             ]
           }
         ]
+      },
+      {
+        "type": "市场",
+        "label": "市场 (Market)",
+        "agent": true,
+        "properties": []
       }
     ],
     "edge_types": [
       {
         "type": "SUPPLIES",
-        "from": "Factory|Port|Hub",
-        "to": "Port|Hub|Warehouse",
+        "from": "Factory|Port|Hub|Warehouse",
+        "to": "Port|Hub|Warehouse|Market",
         "properties": [
           {
             "name": "mode",

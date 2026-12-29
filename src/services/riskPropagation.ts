@@ -60,6 +60,10 @@ export interface RiskPropagationModel {
   lanes: PropagationLaneItem[]
   midNodes: PropagationNodeItem[]
   outcomes: PropagationOutcomeItem[]
+  markets: OntologyNode[]
+  outcomeToMarket: PropagationLink[]
+  eventToMarket: PropagationLink[]
+  eventToMid: PropagationLink[]
   eventToOutcome: PropagationLink[]
   eventToLane: PropagationLink[]
   laneToMid: PropagationLink[]
@@ -167,6 +171,8 @@ export function buildRiskPropagation(
       lanes,
       midNodes: [],
       outcomes: [],
+      markets: [], outcomeToMarket: [], eventToMarket: [],
+      eventToMid: [],
       eventToOutcome: [],
       eventToLane,
       laneToMid: [],
@@ -276,8 +282,7 @@ export function buildRiskPropagation(
         exposure.affected.has(node.id) &&
         (node.type === 'warehouse' ||
           node.type === 'consolidation_warehouse' ||
-          node.type === 'hub' ||
-          node.type === 'market'),
+          node.type === 'hub'),
     )
     .map((node): PropagationOutcomeItem => {
       const impact = warehouseImpactById.get(node.id)
@@ -397,6 +402,45 @@ export function buildRiskPropagation(
     }
   }
 
+  // Entity matches can expose a hub without any matching existing route.
+  // Check each event separately so another event's route cannot hide this link.
+  const eventToMid: PropagationLink[] = []
+  for (const event of selectedEvents) {
+    if (event.channel === 'market') continue
+    const routeIds = new Set(event.lanes.map(lane => lane.id))
+    const routed = new Set(laneToMid.filter(link => routeIds.has(link.from)).map(link => link.to))
+    const unmatched = midNodes.filter(mid => !routed.has(mid.id))
+    if (!unmatched.length) continue
+    const { affected } = networkExposure(ontology, [event])
+    for (const mid of unmatched) {
+      if (affected.has(mid.id)) eventToMid.push({ from: event.id, to: mid.id, tone: severity(event.score) })
+    }
+  }
+
+  const marketNodes = ontology.nodes.filter(node => node.type === 'market')
+  const marketIds = new Set(marketNodes.map(node => node.id))
+  const outcomeToMarket: PropagationLink[] = []
+  const linkedMarkets = new Set<string>()
+  for (const edge of ontology.edges) {
+    const source = outcomeById.get(edge.source)
+    if (edge.type !== 'SUPPLIES' || !source || !marketIds.has(edge.target)) continue
+    linkedMarkets.add(edge.target)
+    outcomeToMarket.push({
+      from: source.id, to: edge.target,
+      tone: source.level === 'redline' ? 'critical' : source.level === 'warning' ? 'high' : 'guarded',
+    })
+  }
+  const eventToMarket: PropagationLink[] = []
+  if (marketNodes.some(node => exposure.direct.has(node.id))) {
+    for (const event of selectedEvents) {
+      for (const id of networkExposure(ontology, [event]).direct) {
+        if (!marketIds.has(id)) continue
+        linkedMarkets.add(id)
+        eventToMarket.push({ from: event.id, to: id, tone: severity(event.score) })
+      }
+    }
+  }
+
   const atRiskWarehouses = exposedOutcomes.filter(
     item => item.level === 'redline' || item.level === 'warning',
   ).length
@@ -406,6 +450,10 @@ export function buildRiskPropagation(
     lanes,
     midNodes,
     outcomes: exposedOutcomes,
+    markets: marketNodes.filter(node => linkedMarkets.has(node.id)),
+    outcomeToMarket,
+    eventToMarket,
+    eventToMid,
     eventToOutcome: selectedEvents.filter(event => event.channel === 'market').flatMap(event => {
       const demand = networkExposure(ontology, [event])
       return exposedOutcomes.filter(item => demand.affected.has(item.id))
@@ -426,12 +474,16 @@ export function buildRiskPropagation(
 
 export function traceConnectedChain(
   model: RiskPropagationModel,
-  focus: { column: 'event' | 'lane' | 'mid' | 'outcome'; id: string } | null,
+  focus: { column: 'event' | 'lane' | 'mid' | 'outcome' | 'market'; id: string } | null,
 ): {
   events: Set<string>
   lanes: Set<string>
   mids: Set<string>
   outcomes: Set<string>
+  markets: Set<string>
+  outcomeToMarket: Set<string>
+  eventToMarket: Set<string>
+  eventToMid: Set<string>
   eventToOutcome: Set<string>
   eventToLane: Set<string>
   laneToMid: Set<string>
@@ -443,13 +495,23 @@ export function traceConnectedChain(
   const lanes = new Set<string>()
   const mids = new Set<string>()
   const outcomes = new Set<string>()
+  const markets = new Set<string>()
+  const outcomeToMarket = new Set<string>()
+  const eventToMarket = new Set<string>()
   const eventToLane = new Set<string>()
   const laneToMid = new Set<string>()
   const midToOutcome = new Set<string>()
 
   const linkKey = (link: PropagationLink) => `${link.from}->${link.to}`
 
+  const eventToMid = new Set<string>()
   if (focus.column === 'event') {
+    for (const link of model.eventToMid) {
+      if (link.from === focus.id) {
+        mids.add(link.to)
+        eventToMid.add(linkKey(link))
+      }
+    }
     events.add(focus.id)
     for (const l of model.eventToLane) {
       if (l.from === focus.id) {
@@ -509,10 +571,18 @@ export function traceConnectedChain(
         midToOutcome.add(linkKey(l))
       }
     }
-  } else if (focus.column === 'outcome') {
-    outcomes.add(focus.id)
+  } else if (focus.column === 'outcome' || focus.column === 'market') {
+    if (focus.column === 'market') {
+      markets.add(focus.id)
+      for (const link of model.outcomeToMarket) {
+        if (link.to === focus.id) {
+          outcomes.add(link.from)
+          outcomeToMarket.add(linkKey(link))
+        }
+      }
+    } else outcomes.add(focus.id)
     for (const l of model.midToOutcome) {
-      if (l.to === focus.id) {
+      if (outcomes.has(l.to)) {
         mids.add(l.from)
         midToOutcome.add(linkKey(l))
       }
@@ -531,16 +601,39 @@ export function traceConnectedChain(
     }
   }
 
+  if (focus.column === 'mid' || focus.column === 'outcome' || focus.column === 'market') {
+    for (const link of model.eventToMid) {
+      if (mids.has(link.to)) {
+        events.add(link.from)
+        eventToMid.add(linkKey(link))
+      }
+    }
+  }
   const eventToOutcome = new Set<string>()
   for (const link of model.eventToOutcome) {
     if ((focus.column === 'event' && link.from === focus.id) ||
-        (focus.column === 'outcome' && link.to === focus.id)) {
+        ((focus.column === 'outcome' || focus.column === 'market') && outcomes.has(link.to))) {
       events.add(link.from)
       outcomes.add(link.to)
       eventToOutcome.add(linkKey(link))
     }
   }
-  return { events, lanes, mids, outcomes, eventToOutcome, eventToLane, laneToMid, midToOutcome }
+  for (const link of model.eventToMarket) {
+    if ((focus.column === 'event' && link.from === focus.id) ||
+        (focus.column === 'market' && link.to === focus.id)) {
+      markets.add(link.to)
+      events.add(link.from)
+      eventToMarket.add(linkKey(link))
+    }
+  }
+  if (focus.column !== 'market') {
+    for (const link of model.outcomeToMarket) {
+      if (!outcomes.has(link.from)) continue
+      markets.add(link.to)
+      outcomeToMarket.add(linkKey(link))
+    }
+  }
+  return { events, lanes, mids, outcomes, markets, outcomeToMarket, eventToMarket, eventToMid, eventToOutcome, eventToLane, laneToMid, midToOutcome }
 }
 
 export function filterPropagationView(
@@ -551,6 +644,7 @@ export function filterPropagationView(
     events: scope.events.filter(item => chain.events.has(item.id)),
     lanes: scope.lanes.filter(item => chain.lanes.has(item.id)),
     midNodes: scope.midNodes.filter(item => chain.mids.has(item.id)),
+    markets: scope.markets.filter(item => chain.markets.has(item.id)),
     outcomes: scope.outcomes.filter(item => chain.outcomes.has(item.id)),
   }
 }

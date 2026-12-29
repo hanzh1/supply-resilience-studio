@@ -40,3 +40,45 @@ it('excludes downstream impacts belonging to other events on shared routes', () 
   }
   expect(excluded).toBeGreaterThan(0)
 })
+
+it('traces warehouse exposure through a named port without inventing a route', () => {
+  const graph = fixtureCatalog.ontology
+  const port = graph.nodes.find(node => node.type === 'port' && graph.edges.some(edge =>
+    edge.source === node.id && edge.type === 'SUPPLIES' && graph.nodes.some(n => n.id === edge.target && n.type === 'warehouse')))!
+  const event = { ...events[0], entityIds: [port.id], anchors: [], avoidance: [], lanes: [],
+    transportModes: [], direction: 'negative' as const, channel: 'maritime' as const }
+  const model = build([event])
+  const outcome = model.midToOutcome.find(link => link.from === port.id)!.to
+  for (const focus of [{ column: 'mid', id: port.id }, { column: 'outcome', id: outcome },
+    { column: 'event', id: event.id }] as const) {
+    const chain = traceConnectedChain(model, focus)!
+    expect(chain.events).toEqual(new Set([event.id]))
+    expect(chain.lanes.size).toBe(0)
+    expect(chain.eventToMid.has(`${event.id}->${port.id}`)).toBe(true)
+    expect(chain.outcomes.has(outcome)).toBe(true)
+  }
+})
+
+it('separates downstream markets and traces only the selected supply relationship', () => {
+  const model = build(events)
+  expect(model.outcomes.some(item => item.node.type === 'market')).toBe(false)
+  expect(model.markets.map(item => item.id)).toContain('MKT_UAE')
+  const chain = traceConnectedChain(model, { column: 'market', id: 'MKT_UAE' })!
+  expect(chain.outcomes).toEqual(new Set(['WH_UAE_DXB']))
+  expect(chain.markets).toEqual(new Set(['MKT_UAE']))
+  expect(chain.events.size).toBeGreaterThan(0)
+  expect(chain.mids.size).toBeGreaterThan(0)
+  expect(chain.lanes.size).toBeGreaterThan(0)
+  const warehouse = traceConnectedChain(model, { column: 'outcome', id: 'WH_UAE_DXB' })!
+  expect(warehouse.markets).toEqual(chain.markets)
+  expect(warehouse.events).toEqual(chain.events)
+})
+
+it('keeps a direct market event independent from warehouse supply links', () => {
+  const event = { ...events[0], channel: 'market' as const, entityIds: ['MKT_EG'], lanes: [] }
+  const model = build([event])
+  const chain = traceConnectedChain(model, { column: 'market', id: 'MKT_EG' })!
+  expect(chain.events).toEqual(new Set([event.id]))
+  expect(chain.outcomes.size).toBe(0)
+  expect(chain.eventToMarket.size).toBe(1)
+})

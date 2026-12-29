@@ -1057,7 +1057,7 @@ html:has(.workspace > :not([hidden]) > .stage-one){overflow-y:scroll}
 .propagation-empty{padding:36px 20px}
 
 .propagation-board-wrap{display:grid}
-.propagation-board{position:relative;display:grid;grid-template-columns:23fr 23fr 22fr 32fr;gap:36px;padding:18px 20px}
+.propagation-board{position:relative;display:grid;grid-template-columns:21fr 20fr 19fr 22fr 18fr;gap:24px;padding:18px 20px}
 .propagation-svg{position:absolute;inset:0;pointer-events:none;z-index:0;overflow:visible}
 .prop-curve{fill:none;stroke:var(--border-strong);stroke-width:1.25;opacity:.24;transition:opacity .16s,stroke-width .16s,stroke .16s}
 .prop-curve.tone-critical{stroke:var(--critical-fill)}
@@ -1108,8 +1108,7 @@ html:has(.workspace > :not([hidden]) > .stage-one){overflow-y:scroll}
   .stage-one-unified{grid-template-columns:310px minmax(0,1fr);gap:12px}
   .rail-event-card .event-meta .badge{padding-inline:4px;font-size:12px}
   .rail-event-card .event-score-btn{padding-inline:5px;gap:4px}
-  .propagation-board{grid-template-columns:repeat(2,minmax(0,1fr))}
-  .propagation-svg{display:none}
+  .propagation-board{gap:12px;padding:10px}
 }
 @container (width < 820px){
   .stage-one-unified{grid-template-columns:minmax(0,1fr)}

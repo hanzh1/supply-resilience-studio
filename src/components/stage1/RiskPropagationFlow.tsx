@@ -6,6 +6,7 @@ import {
   ArrowUpRight,
   FlaskConical,
   GitFork,
+  Globe,
   Network,
   Route,
   Warehouse,
@@ -16,6 +17,7 @@ import {
   formatDelay,
   entityTypeLabels,
   inventoryLabels,
+  networkExposure,
 } from '../../services/simulationContext'
 import {
   buildRiskPropagation,
@@ -26,7 +28,7 @@ import {
 import type { AppState, InventoryLevel } from '../../types'
 import { Badge } from '../ui'
 
-type ColumnKey = 'event' | 'lane' | 'mid' | 'outcome'
+type ColumnKey = 'event' | 'lane' | 'mid' | 'outcome' | 'market'
 type FocusTarget = { column: ColumnKey; id: string }
 
 interface DrawnCurve {
@@ -118,12 +120,24 @@ export function RiskPropagationFlow({
   }, [hoveredNode, pinned, hoveredLaneId, hoveredEventId, model.lanes, model.events])
 
   // Shared lanes in the combined graph must not carry another event's impacts.
-  const focusedEvent = effectiveFocus?.column === 'event'
-    ? displayedEvents.find(event => event.id === effectiveFocus.id)
-    : undefined
-  const scope = useMemo(() => focusedEvent && displayedEvents.length > 1
-    ? buildRiskPropagation([focusedEvent], state.lanes, state.ontology, branch, lang)
-    : model, [focusedEvent, displayedEvents.length, state.lanes, state.ontology, branch, lang, model])
+  const scope = useMemo(() => {
+    const graph = state.ontology
+    if (!effectiveFocus || !graph || displayedEvents.length < 2 || effectiveFocus.column === 'lane') return model
+    const { column, id } = effectiveFocus
+    // A shared route alone does not prove that an event reaches the selected warehouse.
+    const suppliers = column === 'market'
+      ? model.outcomeToMarket.filter(link => link.to === id).map(link => link.from)
+      : []
+    const relevant = displayedEvents.filter(event => {
+      if (column === 'event') return event.id === id
+      const exposure = networkExposure(graph, [event])
+      return column === 'market'
+        ? exposure.direct.has(id) || suppliers.some(source => exposure.affected.has(source))
+        : exposure.affected.has(id)
+    })
+    return relevant.length === displayedEvents.length ? model
+      : buildRiskPropagation(relevant, state.lanes, graph, branch, lang)
+  }, [effectiveFocus, displayedEvents, state.lanes, state.ontology, branch, lang, model])
   const chain = useMemo(() => traceConnectedChain(scope, effectiveFocus), [scope, effectiveFocus])
 
   // Clear stale pinned item when selection changes
@@ -133,6 +147,7 @@ export function RiskPropagationFlow({
       (pinned.column === 'event' && model.events.some(item => item.id === pinned.id)) ||
       (pinned.column === 'lane' && model.lanes.some(item => item.id === pinned.id)) ||
       (pinned.column === 'mid' && model.midNodes.some(item => item.id === pinned.id)) ||
+      (pinned.column === 'market' && model.markets.some(item => item.id === pinned.id)) ||
       (pinned.column === 'outcome' && model.outcomes.some(item => item.id === pinned.id))
     if (!exists) setPinned(null)
   }, [model, pinned])
@@ -205,7 +220,10 @@ export function RiskPropagationFlow({
       }
     }
 
+    addLinks(links.eventToMarket, 'event', 'market', chain?.eventToMarket)
+    addLinks(links.outcomeToMarket, 'outcome', 'market', chain?.outcomeToMarket)
     addLinks(links.eventToOutcome, 'event', 'outcome', chain?.eventToOutcome)
+    addLinks(links.eventToMid, 'event', 'mid', chain?.eventToMid)
     addLinks(links.eventToLane, 'event', 'lane', chain?.eventToLane)
     addLinks(links.laneToMid, 'lane', 'mid', chain?.laneToMid)
     addLinks(links.midToOutcome, 'mid', 'outcome', chain?.midToOutcome)
@@ -254,6 +272,7 @@ export function RiskPropagationFlow({
     if (column === 'event') return chain.events.has(id)
     if (column === 'lane') return chain.lanes.has(id)
     if (column === 'mid') return chain.mids.has(id)
+    if (column === 'market') return chain.markets.has(id)
     return chain.outcomes.has(id)
   }
 
@@ -278,7 +297,7 @@ export function RiskPropagationFlow({
             ) : (
               <span className="muted">悬停查看关联，点击筛选链路</span>
             )}
-            {pinned?.column === 'event' && displayedEvents.length > 1 && branch && (
+            {pinned && scope !== model && displayedEvents.length > 1 && branch && (
               <span className="muted">库存与延误取自多事件联合推演</span>
             )}
           </div>
@@ -468,15 +487,15 @@ export function RiskPropagationFlow({
 
             </div>
 
-            {/* Column 4: Warehouses & Delivery Outcomes */}
+            {/* Column 4: Warehouses & inventory */}
             <div className="prop-column">
               <header className="prop-col-head">
                 <h3>
                   <Warehouse size={14} />
-                  {p('仓网与交付后果', 'Warehouses & delivery')[lang]}
+                  {p('仓网与库存', 'Warehouses & inventory')[lang]}
                 </h3>
                 {lang === 'zh' && visibleOutcomes.length > 0 && (
-                  <span className="prop-breakdown">{branch?.warehouses.length ? `图中风险仓 ${riskCount} · 其他节点 ${visibleOutcomes.length - riskCount}` : state.simulationStatus === 'loading' ? '库存评估中…' : '暂无库存评估'}</span>
+                  <span className="prop-breakdown">{branch?.warehouses.length ? `风险仓 ${riskCount}` : state.simulationStatus === 'loading' ? '库存评估中…' : '暂无库存评估'}</span>
                 )}
                 <span className="prop-col-count tnum">{countLabel(visibleOutcomes.length, model.outcomes.length)}</span>
               </header>
@@ -520,6 +539,47 @@ export function RiskPropagationFlow({
                 })}
               </div>
 
+            </div>
+
+            <div className="prop-column">
+              <header className="prop-col-head">
+                <h3><Globe size={14} />市场与交付</h3>
+                <span className="prop-col-count tnum">{countLabel(visible.markets.length, model.markets.length)}</span>
+              </header>
+              <div className="prop-list">
+                {!visible.markets.length && <p className="prop-empty">未匹配到下游市场</p>}
+                {visible.markets.map(market => {
+                  const sources = visibleOutcomes.filter(item =>
+                    links.outcomeToMarket.some(link => link.to === market.id && link.from === item.id))
+                  const redline = sources.some(item => item.level === 'redline')
+                  const warning = sources.some(item => item.level === 'warning')
+                  const tone = redline ? 'critical' : warning ? 'high' : 'guarded'
+                  const target = { column: 'market' as const, id: market.id }
+                  const selected = pinned?.column === 'market' && pinned.id === market.id
+                  return (
+                    <button
+                      key={market.id}
+                      type="button"
+                      ref={registerRef(`market:${market.id}`)}
+                      className={`prop-node tone-${tone} ${isHighlighted('market', market.id) ? 'active' : ''} ${isDimmed('market', market.id) ? 'dimmed' : ''} ${selected ? 'pinned' : ''}`}
+                      onMouseEnter={() => setHoveredNode(target)}
+                      onMouseLeave={() => setHoveredNode(null)}
+                      onClick={() => togglePin(target)}
+                    >
+                      <div className="prop-node-top">
+                        <strong className="prop-node-title">{market.name[lang]}</strong>
+                        <Badge tone={tone}>{redline ? '交付风险' : warning ? '供应承压' : sources.length ? '关联供货' : '直接暴露'}</Badge>
+                      </div>
+                      {sources.map(item => (
+                        <p key={item.id} className="prop-node-sub">
+                          {item.node.name[lang]} · {item.level === 'exposed' ? '上游暴露' : inventoryLabels[item.level][lang]}
+                        </p>
+                      ))}
+                      {!sources.length && <p className="prop-node-sub">事件直接涉及该市场</p>}
+                    </button>
+                  )
+                })}
+              </div>
             </div>
           </div>
 

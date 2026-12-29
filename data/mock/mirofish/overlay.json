@@ -254,6 +254,22 @@
     "PROD_OPT_XCVR": [
       7,
       4
+    ],
+    "MKT_UAE": [
+      8,
+      0.6
+    ],
+    "MKT_SA": [
+      8,
+      3.2
+    ],
+    "MKT_OMN": [
+      8,
+      1.9
+    ],
+    "MKT_EG": [
+      8,
+      4.5
     ]
   },
   "personaTemplates": {
