@@ -15,6 +15,7 @@ export function loadStudioConfig(root, mode = 'development') {
     'http_proxy', 'https_proxy', 'no_proxy', 'HTTP_PROXY', 'HTTPS_PROXY', 'NO_PROXY',
     'MIROFISH_',
     'RISK_SOURCE',
+    'RISK_API_URL',
     'CATALOG_SOURCE',
     'SCENARIO_SOURCE',
     'VITE_',
@@ -55,6 +56,7 @@ export function resolveStudioConfig(root, env) {
     catalogSource,
     routerTarget: env.MULTIMODAL_ROUTER_URL?.trim() || 'http://127.0.0.1:4180',
     agentTarget: env.MIROFISH_AGENT_URL?.trim(),
+    riskTarget: env.RISK_API_URL?.trim(),
     files: {
       lanes: join(catalog, 'lanes.json'),
       sites: join(catalog, 'sites.json'),

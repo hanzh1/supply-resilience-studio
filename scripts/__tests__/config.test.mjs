@@ -8,7 +8,8 @@ let root
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), 'studio-settings-'))
   for (const key of Object.keys(process.env)) {
-    if (/^((VITE_)?MIROFISH_|(CATALOG|SCENARIO|RISK)_SOURCE$)/.test(key)) vi.stubEnv(key, undefined)
+    if (/^((VITE_)?MIROFISH_|(CATALOG|SCENARIO|RISK)_SOURCE$|RISK_API_URL$|VITE_RISK_API_BASE_URL$)/.test(key))
+      vi.stubEnv(key, undefined)
   }
 })
 afterEach(() => {
@@ -72,4 +73,12 @@ it('keeps the agent proxy independent from the catalog and engine', () => {
   expect(() => loadStudioConfig(root)).toThrow(/requires VITE_MIROFISH_BASE_URL/)
   vi.stubEnv('VITE_MIROFISH_BASE_URL', '/gateway')
   expect(loadStudioConfig(root).catalogSource).toBe('gateway')
+})
+
+it('loads optional RISK_API_URL for the live risk-feed proxy', () => {
+  expect(loadStudioConfig(root).riskTarget).toBeUndefined()
+  writeFileSync(join(root, '.env.local'), 'RISK_API_URL= http://127.0.0.1:8787 \n')
+  expect(loadStudioConfig(root).riskTarget).toBe('http://127.0.0.1:8787')
+  vi.stubEnv('RISK_API_URL', 'http://10.0.0.5:8787')
+  expect(loadStudioConfig(root).riskTarget).toBe('http://10.0.0.5:8787')
 })

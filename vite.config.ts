@@ -8,7 +8,7 @@ import { mirofishMockApi } from './scripts/mirofish-mock-api'
 import tailwindcss from '@tailwindcss/vite'
 
 export default defineConfig(({ mode }) => {
-  const { env, routerTarget, agentTarget: mirofishTarget, files } = loadStudioConfig(process.cwd(), mode)
+  const { env, routerTarget, agentTarget: mirofishTarget, riskTarget, files } = loadStudioConfig(process.cwd(), mode)
 
   const proxy: Record<string, ProxyOptions> = {
     '^/api/router/v1/(?:nodes|routes(?:/compare)?|model/params)(?:\\?|$)': {
@@ -28,7 +28,23 @@ export default defineConfig(({ mode }) => {
     }
   }
 
+  if (riskTarget) {
+    proxy['^/api/risk/(?:health|v1/studio/(?:risk-feed(?:/refresh)?|evidence|anchors))(?:\\?|$)'] = {
+      target: riskTarget,
+      changeOrigin: true,
+      timeout: 120_000,
+      proxyTimeout: 120_000,
+      rewrite: (path: string) => path.replace(/^\/api\/risk/, ''),
+    }
+  }
+
+  const define =
+    riskTarget && !env.VITE_RISK_API_BASE_URL?.trim()
+      ? { 'import.meta.env.VITE_RISK_API_BASE_URL': JSON.stringify('/api/risk') }
+      : undefined
+
   return {
+    define,
     plugins: [
       react(),
       tailwindcss(),

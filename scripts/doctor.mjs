@@ -7,7 +7,7 @@ import { readBusinessFile, resolveMirofishInputs } from './read-data.mjs'
 const root = fileURLToPath(new URL('..', import.meta.url))
 const modeArg = process.argv.indexOf('--mode')
 const mode = modeArg < 0 ? 'development' : process.argv[modeArg + 1]
-const { files, sources, mirofishDir, env, compiled, routerTarget, agentTarget, catalogSource } =
+const { files, sources, mirofishDir, env, compiled, routerTarget, agentTarget, riskTarget, catalogSource } =
   loadStudioConfig(root, mode)
 const read = (file) => JSON.parse(readFileSync(file, 'utf8'))
 function show(name, message) {
@@ -39,6 +39,9 @@ await check('MiroFish dataset', () => {
 })
 show('Lane write-back', relative(root, files.lanes) + ' (dev)')
 show('Active catalog', catalogSource)
+const riskClient = env.VITE_RISK_API_BASE_URL?.trim()
+const isRiskProxy = Boolean(riskTarget && (!riskClient || riskClient === '/api/risk'))
+show('Risk feed', isRiskProxy ? 'proxy' : riskClient ? 'custom client URL' : 'snapshot')
 show('Simulation', env.VITE_MIROFISH_BASE_URL?.trim() ? 'gateway' : 'mock rules')
 show('Report & interview', agentTarget ? 'proxy' : 'mock API')
 show('Routing', env.VITE_MULTIMODAL_ROUTER_BASE_URL?.trim() ? 'custom client URL' : 'proxy')
@@ -55,6 +58,11 @@ if (process.argv.includes('--online')) {
   await check('Router upstream', () =>
     router.startsWith('/') ? 'relative URL · check on deployed host' : probe(router, '/v1/model/params'),
   )
+  const risk = isRiskProxy ? riskTarget : riskClient
+  if (risk)
+    await check('Risk feed upstream', () =>
+      risk.startsWith('/') ? 'relative URL · check on deployed host' : probe(risk, '/v1/studio/anchors'),
+    )
   if (agentTarget) await check('Agent upstream', () => probe(agentTarget, '/health'))
   const gateway = env.VITE_MIROFISH_BASE_URL?.trim()
   if (gateway && catalogSource === 'gateway')

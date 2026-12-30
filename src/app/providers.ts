@@ -55,7 +55,7 @@ import { createHttpRiskIntelligenceProvider } from '../services/httpRiskIntellig
 import { snapshotRiskIntelligenceProvider } from '../services/newsSnapshotService'
 
 export function createRiskIntelligenceService(
-  config: typeof clientConfig & { riskFeedBase?: string } = clientConfig,
+  config = clientConfig,
 ): RiskIntelligenceProvider {
   const base = config.riskFeedBase?.trim()
   return base
