@@ -1,7 +1,16 @@
 import type { ReferenceLane, RiskFeedSnapshot } from '../types'
 
+export interface RiskFeedLoadOptions {
+  signal?: AbortSignal
+  refresh?: boolean
+  hours?: number
+  limit?: number
+}
+
 export interface RiskIntelligenceProvider {
   getSnapshot(lanes: ReferenceLane[]): RiskFeedSnapshot
+  loadSnapshot?(lanes: ReferenceLane[], options?: RiskFeedLoadOptions): Promise<RiskFeedSnapshot>
+  recomputeLanes?(snapshot: RiskFeedSnapshot, lanes: ReferenceLane[]): RiskFeedSnapshot
 }
 
 export type RiskFactorProvider = (

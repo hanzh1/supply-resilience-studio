@@ -19,6 +19,7 @@ import {
   Layers,
   LayoutList,
   Plus,
+  RefreshCw,
   Search,
   Settings2,
   X,
@@ -72,6 +73,9 @@ export function RiskIntelligenceView({
   setSources,
   setWatchlist,
   openAtlas,
+  onRefreshFeed,
+  riskLoading,
+  riskError,
 }: {
   state: AppState
   toggleAvoid: (id: string) => void
@@ -82,6 +86,9 @@ export function RiskIntelligenceView({
   setSources: (sources: NewsSource[]) => void
   setWatchlist: (watchlist: WatchlistKeyword[]) => void
   openAtlas: () => void
+  onRefreshFeed?: () => void
+  riskLoading?: boolean
+  riskError?: string | null
 }) {
   const { language, events, selectedEventIds, sources, watchlist } = state
   const t = translator(language)
@@ -486,8 +493,29 @@ export function RiskIntelligenceView({
       <div className="page-heading stage-one-heading">
         <div className="risk-heading-title">
           <h1>{zh ? '中东非供应链风险' : 'MEA supply chain risk'}</h1>
+          {state.feedSourceMode === 'live' && (
+            <Badge tone="good">{zh ? '实时新闻' : 'Live'}</Badge>
+          )}
+          {riskError && (
+            <span title={riskError}>
+              <Badge tone="high">
+                {zh ? '实时源回退快照' : 'Live feed fallback'}
+              </Badge>
+            </span>
+          )}
         </div>
         <div className="risk-feed-tools" role="group" aria-label="信号与订阅">
+          {onRefreshFeed && (
+            <button
+              type="button"
+              onClick={onRefreshFeed}
+              disabled={riskLoading}
+              title={zh ? '从 newsline 拉取最新实时新闻' : 'Refresh live news from newsline'}
+            >
+              <RefreshCw size={17} />
+              {riskLoading ? (zh ? '拉取中…' : 'Refreshing…') : (zh ? '刷新实时新闻' : 'Refresh live')}
+            </button>
+          )}
           <button type="button" className={isKeywordNarrowed ? 'active' : ''} onClick={() => setWatchlistOpen(true)}>
             <Hash size={19} />{t('watchlist')}<span>{enabledKeywords.length}/{watchlist.length}</span>
           </button>

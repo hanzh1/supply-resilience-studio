@@ -50,4 +50,17 @@ export const simulation = createSimulationServices(clientConfig, async (signal) 
   return files
 })
 
-export { snapshotRiskIntelligenceProvider as riskIntelligenceService } from '../services/newsSnapshotService'
+import type { RiskIntelligenceProvider } from '../contracts/risk'
+import { createHttpRiskIntelligenceProvider } from '../services/httpRiskIntelligenceService'
+import { snapshotRiskIntelligenceProvider } from '../services/newsSnapshotService'
+
+export function createRiskIntelligenceService(
+  config: typeof clientConfig & { riskFeedBase?: string } = clientConfig,
+): RiskIntelligenceProvider {
+  const base = config.riskFeedBase?.trim()
+  return base
+    ? createHttpRiskIntelligenceProvider(base, snapshotRiskIntelligenceProvider)
+    : snapshotRiskIntelligenceProvider
+}
+
+export const riskIntelligenceService = createRiskIntelligenceService()
