@@ -34,7 +34,7 @@ export const stampLabel = (stamp: string, includeYear = false) => stamp.slice(in
 export const severity = (score: number) => (score >= 85 ? 'critical' : score >= 75 ? 'high' : 'guarded')
 
 export const isCriticalEvent = (event: Pick<RiskEvent, 'score' | 'direction'>) =>
-  event.direction !== 'positive' && severity(event.score) === 'critical'
+  event.direction !== 'positive' && event.direction !== 'neutral' && severity(event.score) === 'critical'
 
 export const topLanes: string[] = scenario.topLanes
 export const endpointAnchor = (id: string) => sites[id] ?? id

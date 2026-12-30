@@ -81,19 +81,89 @@ it('loads live risk events over HTTP, sanitizes unknown anchors, infers ontology
   expect(recomputed.events[0].scoreBreakdown!.E.value).toBe(0.5)
 })
 
-it('uses /v1/studio/risk-feed/refresh when refresh=true', async () => {
-  const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+it('uses /v1/studio/risk-feed/refresh when refresh=true and sends triage=auto', async () => {
+  const receivedBodies: Array<Record<string, unknown>> = []
+  const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     expect(String(input)).toBe('/api/risk/v1/studio/risk-feed/refresh')
+    receivedBodies.push(JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>)
     return new Response(
       JSON.stringify({
         cycle: { matched: 1, inserted: 1 },
-        feed: { events: [], sources: [], watchlist: [], window: { start: '2026-12-30', end: '2026-12-30' }, sourceMode: 'live' },
+        feed: {
+          events: [
+            {
+              id: 'ev-neutral-suez',
+              evidenceIndex: 1,
+              title: { zh: '苏伊士运河否认封锁传闻', en: 'Suez Canal denies blockade rumors' },
+              summary: { zh: '通航正常。', en: 'Transits continue normally.' },
+              score: 52,
+              scoreBreakdown: {
+                H: { value: 52, rationale: { zh: '中性', en: 'Neutral' } },
+                C_event: { value: 1.0, rationale: { zh: '2源', en: '2 sources' } },
+                T: { value: 1.0, rationale: { zh: '实时', en: 'Live' } },
+                E: { value: 1.0, rationale: { zh: '默认', en: 'Default' } },
+                rawScore: 52,
+                score: 52,
+              },
+              channel: 'maritime',
+              date: '2026-12-30T00:15:00.000Z',
+              anchors: ['chokepoint:suez-canal'],
+              primaryAnchor: 'chokepoint:suez-canal',
+              avoidance: ['chokepoint:suez-canal'],
+              coordinates: [32.35, 30.58],
+              mapped: true,
+              direction: 'neutral',
+              evidence: [{ headline: 'Suez Canal denies blockade rumors', source: 'Reuters', date: '2026-12-30T00:15:00.000Z', channel: 'maritime' }],
+              lanes: [],
+            },
+          ],
+          filteredEvents: [
+            {
+              id: 'ev-filtered-hk-drone',
+              evidenceIndex: 1,
+              title: { zh: '香港展示重型货运无人机', en: 'Hong Kong showcases heavy-lift cargo drones' },
+              summary: { zh: '低空经济展示活动。', en: 'Low-altitude economy demo.' },
+              score: 0,
+              channel: 'maritime',
+              date: '2026-12-30T00:10:00.000Z',
+              anchors: ['city:HKHKG'],
+              avoidance: [],
+              coordinates: [114.17, 22.32],
+              mapped: true,
+              direction: 'neutral',
+              triage: {
+                status: 'irrelevant',
+                stage: 'none',
+                reason: { zh: '低空经济技术展示，不影响当前货运路线。', en: 'Tech showcase with no freight routing impact.' },
+                model: 'deepseek-v4.1-flash-1M',
+                cached: false,
+              },
+              evidence: [{ headline: 'Hong Kong showcases heavy-lift cargo drones', source: 'SCMP', date: '2026-12-30T00:10:00.000Z', channel: 'maritime' }],
+              lanes: [],
+            },
+          ],
+          triage: { mode: 'auto', model: 'deepseek-v4.1-flash-1M', evaluated: 2, cached: 0, filtered: 1, failed: 0 },
+          sources: [],
+          watchlist: [],
+          window: { start: '2026-12-30', end: '2026-12-30' },
+          sourceMode: 'live',
+        },
       }),
       { status: 200, headers: { 'Content-Type': 'application/json' } },
     )
   })
   const provider = createHttpRiskIntelligenceProvider('/api/risk', undefined, fetchMock as typeof fetch)
   const snapshot = await provider.loadSnapshot!(lanes, { refresh: true })
+  expect(receivedBodies[0]?.triage).toBe('auto')
   expect(snapshot.sourceMode).toBe('live')
+  expect(snapshot.events).toHaveLength(1)
+  expect(snapshot.events[0].score).toBe(0)
+  expect(snapshot.events[0].anchors).toEqual([])
+  expect(snapshot.events[0].avoidance).toEqual([])
+  expect(snapshot.events[0].lanes).toEqual([])
+  expect(snapshot.filteredEvents).toHaveLength(1)
+  expect(snapshot.filteredEvents![0].lanes).toEqual([])
+  expect(snapshot.filteredEvents![0].triage?.status).toBe('irrelevant')
+  expect(snapshot.triage?.filtered).toBe(1)
   expect(fetchMock).toHaveBeenCalledTimes(1)
 })

@@ -37,6 +37,8 @@ function initialState(): AppState {
     theme: savedTheme === 'light' || savedTheme === 'dark' ? savedTheme : 'system',
     copilotOpen: false,
     events: feed.events,
+    filteredEvents: feed.filteredEvents ?? [],
+    feedTriage: feed.triage,
     feedWindow: feed.window,
     feedSourceMode: feed.sourceMode,
     selectedEventIds: initialEvents,
@@ -90,8 +92,10 @@ export default function App() {
         if (critical.length) {
           selectedEventIds = critical
         } else {
-          const topImpacted = feed.events.find((event) => event.direction !== 'positive' && event.lanes.length > 0)
-            ?? feed.events.find((event) => event.direction !== 'positive')
+          const isAdverse = (event: (typeof feed.events)[number]) =>
+            event.direction !== 'positive' && event.direction !== 'neutral'
+          const topImpacted = feed.events.find((event) => isAdverse(event) && event.lanes.length > 0)
+            ?? feed.events.find(isAdverse)
           selectedEventIds = topImpacted ? [topImpacted.id] : []
         }
       }
@@ -103,6 +107,8 @@ export default function App() {
       return {
         ...current,
         events: feed.events,
+        filteredEvents: feed.filteredEvents ?? [],
+        feedTriage: feed.triage,
         sources: feed.sources,
         watchlist: feed.watchlist,
         feedWindow: feed.window,
@@ -145,6 +151,8 @@ export default function App() {
           ? riskIntelligenceService.recomputeLanes(
               {
                 events: current.events,
+                filteredEvents: current.filteredEvents,
+                triage: current.feedTriage,
                 sources: current.sources,
                 watchlist: current.watchlist,
                 window: current.feedWindow,
@@ -158,6 +166,8 @@ export default function App() {
         lanes,
         ontology: current.ontology && simulation.bindLanes(current.ontology, lanes),
         events: nextFeed.events,
+        filteredEvents: nextFeed.filteredEvents ?? current.filteredEvents,
+        feedTriage: nextFeed.triage ?? current.feedTriage,
         watchlist: nextFeed.watchlist,
         laneId: lanes.some((lane) => lane.id === current.laneId) ? current.laneId : (lanes[0]?.id ?? ''),
       }

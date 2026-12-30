@@ -5,6 +5,7 @@ export interface RiskFeedLoadOptions {
   refresh?: boolean
   hours?: number
   limit?: number
+  triage?: 'off' | 'cache' | 'auto' | 'llm'
 }
 
 export interface RiskIntelligenceProvider {

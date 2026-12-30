@@ -115,6 +115,8 @@ export function CompactEventCard({
               <i />
               {event.direction === 'positive' ? (
                 <span>{zh ? '正向' : '+'}</span>
+              ) : event.direction === 'neutral' ? (
+                <span>{zh ? '中性' : 'Info'}</span>
               ) : (
                 <b className="tnum">{event.score}</b>
               )}
@@ -177,7 +179,11 @@ export function CompactEventCard({
               title={showScore ? (zh ? '收起评分依据' : 'Hide score rationale') : (zh ? '查看评分依据' : 'View score rationale')}
             >
               <i />
-              {event.direction === 'positive' ? '正向影响' : t(severity(event.score))}
+              {event.direction === 'positive'
+                ? (zh ? '正向影响' : 'Positive')
+                : event.direction === 'neutral'
+                  ? (zh ? '中性观察' : 'Neutral')
+                  : t(severity(event.score))}
               <b className="tnum">{event.score}</b>
               <ChevronDown size={14} className={showScore ? 'rotate' : ''} />
             </button>
@@ -202,6 +208,11 @@ export function CompactEventCard({
       </div>
 
       <div className="event-association">
+        {event.triage?.status === 'watch_only' && (
+          <span title={event.triage.reason[language]}>
+            {zh ? 'LLM 观察项（暂不强制绕行）' : 'Watch-only (no immediate reroute)'}
+          </span>
+        )}
         {event.direction === 'positive' && <span>保障资源 {event.entityIds?.length ?? 0} 个节点 · {event.impact?.duration_days ?? '未指定'} 天</span>}
         {event.impact?.demand_delta_pct != null && <span>需求变化 {event.impact.demand_delta_pct}%</span>}
         {event.impact?.capacity_multiplier != null && <span>可用运力 {Math.round(event.impact.capacity_multiplier * 100)}%</span>}

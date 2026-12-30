@@ -148,7 +148,7 @@ export function RiskIntelligenceView({
       if (selectedOnly && !selectedEventIds.includes(event.id)) {
         return false
       }
-      if (highOnly && (event.direction === 'positive' || (severity(event.score) !== 'critical' && severity(event.score) !== 'high'))) {
+      if (highOnly && (event.direction === 'positive' || event.direction === 'neutral' || (severity(event.score) !== 'critical' && severity(event.score) !== 'high'))) {
         return false
       }
       if (q) {
@@ -496,6 +496,21 @@ export function RiskIntelligenceView({
           {state.feedSourceMode === 'live' && (
             <Badge tone="good">{zh ? '实时新闻' : 'Live'}</Badge>
           )}
+          {state.feedTriage && (state.feedTriage.evaluated > 0 || state.feedTriage.cached > 0) && (
+            <span
+              title={
+                zh
+                  ? `模型：${state.feedTriage.model ?? 'LLM'} · 新评估 ${state.feedTriage.evaluated} 条，命中缓存 ${state.feedTriage.cached} 条，已过滤非物流新闻 ${state.feedTriage.filtered} 条`
+                  : `Model: ${state.feedTriage.model ?? 'LLM'} · ${state.feedTriage.evaluated} evaluated, ${state.feedTriage.cached} cached, ${state.feedTriage.filtered} filtered`
+              }
+            >
+              <Badge tone="plain">
+                {zh
+                  ? `LLM 物流筛查${state.feedTriage.filtered > 0 ? ` · 过滤 ${state.feedTriage.filtered}` : ''}`
+                  : `LLM Triage${state.feedTriage.filtered > 0 ? ` · ${state.feedTriage.filtered} filtered` : ''}`}
+              </Badge>
+            </span>
+          )}
           {riskError && (
             <span title={riskError}>
               <Badge tone="high">
@@ -725,6 +740,31 @@ export function RiskIntelligenceView({
               ))
             ) : (
               hiddenCount > 0 && <div className="empty">{t('noEvents')}</div>
+            )}
+            {(state.filteredEvents?.length ?? 0) > 0 && (
+              <details className="rail-filtered-drawer">
+                <summary>
+                  <span>
+                    {zh
+                      ? `已过滤 ${state.filteredEvents!.length} 条非物流相关新闻`
+                      : `Filtered ${state.filteredEvents!.length} non-logistics items`}
+                  </span>
+                  <small>{zh ? '不计入线路风险 · 点击核查' : 'Excluded · inspect'}</small>
+                </summary>
+                <ul className="rail-filtered-list">
+                  {state.filteredEvents!.map(item => (
+                    <li key={item.id} className="rail-filtered-item">
+                      <div className="rail-filtered-head">
+                        <span className="rail-filtered-title"><EventText>{item.title[language]}</EventText></span>
+                        <time className="tnum">{eventDateKey(item.date)}</time>
+                      </div>
+                      {item.triage?.reason?.[language] && (
+                        <p className="rail-filtered-reason">{item.triage.reason[language]}</p>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              </details>
             )}
           </div>
           </>}

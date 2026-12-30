@@ -85,20 +85,28 @@ function exposureFactorForLanes(lanes: RiskEvent['lanes']): RiskScoreFactor {
 function sanitizeEvent(raw: RiskEvent, lanes: ReferenceLane[], index: number): RiskEvent {
   // CompactEventCard indexes `anchors[id].name[language]` directly for all avoidance checkboxes;
   // drop any ID absent from referenceBundle.anchors so an external feed can never crash the UI.
-  const safeAnchors = (raw.anchors ?? []).filter((id) => Boolean(anchors[id]))
-  const safeAvoidance = (raw.avoidance ?? []).filter((id) => Boolean(anchors[id]))
+  const nonAdverse =
+    raw.direction === 'positive' ||
+    raw.direction === 'neutral' ||
+    raw.triage?.status === 'irrelevant'
+  const safeAnchors = nonAdverse ? [] : (raw.anchors ?? []).filter((id) => Boolean(anchors[id]))
+  const safeAvoidance = nonAdverse ? [] : (raw.avoidance ?? []).filter((id) => Boolean(anchors[id]))
   const avoidSet = new Set(safeAvoidance)
-  const safeSuggestions = (raw.suggestions ?? []).filter((id) => Boolean(anchors[id]) && !avoidSet.has(id))
+  const safeSuggestions = nonAdverse
+    ? []
+    : (raw.suggestions ?? []).filter((id) => Boolean(anchors[id]) && !avoidSet.has(id))
   const suggestSet = new Set(safeSuggestions)
-  const safeManual = (raw.manualAvoidance ?? []).filter(
-    (id) => Boolean(anchors[id]) && avoidable.has(id) && !avoidSet.has(id) && !suggestSet.has(id),
-  )
+  const safeManual = nonAdverse
+    ? []
+    : (raw.manualAvoidance ?? []).filter(
+        (id) => Boolean(anchors[id]) && avoidable.has(id) && !avoidSet.has(id) && !suggestSet.has(id),
+      )
 
   const primary = raw.primaryAnchor && anchors[raw.primaryAnchor]
     ? anchors[raw.primaryAnchor]
     : safeAnchors.map((id) => anchors[id]).find((a) => a?.lon != null && a.lat != null)
 
-  const computedLanes = computeAnchorImpacts(lanes, safeAnchors, raw.transportModes)
+  const computedLanes = nonAdverse ? [] : computeAnchorImpacts(lanes, safeAnchors, raw.transportModes)
   const entityIds = raw.entityIds?.length
     ? raw.entityIds
     : inferEntityIds(
@@ -107,7 +115,7 @@ function sanitizeEvent(raw: RiskEvent, lanes: ReferenceLane[], index: number): R
 
   const scoreBreakdown = raw.scoreBreakdown
     ? computeRiskScore({
-        H: raw.scoreBreakdown.H,
+        H: nonAdverse ? { ...raw.scoreBreakdown.H, value: 0 } : raw.scoreBreakdown.H,
         C_event: raw.scoreBreakdown.C_event,
         T: raw.scoreBreakdown.T,
         E: exposureFactorForLanes(computedLanes),
@@ -135,12 +143,13 @@ function sanitizeEvent(raw: RiskEvent, lanes: ReferenceLane[], index: number): R
     entityIds,
     lanes: computedLanes,
     scoreBreakdown,
-    score: scoreBreakdown ? scoreBreakdown.score : raw.score,
+    score: nonAdverse ? 0 : (scoreBreakdown ? scoreBreakdown.score : raw.score),
   }
 }
 
 function hydrateSnapshot(raw: RiskFeedSnapshot, lanes: ReferenceLane[]): RiskFeedSnapshot {
   const events = (raw.events ?? []).map((ev, i) => sanitizeEvent(ev, lanes, i))
+  const filteredEvents = (raw.filteredEvents ?? []).map((ev, i) => sanitizeEvent(ev, [], i))
   const seenSources = new Set<string>()
   const sources: NewsSource[] = (raw.sources ?? []).filter((src) => {
     const key = src.name.toLowerCase()
@@ -157,6 +166,8 @@ function hydrateSnapshot(raw: RiskFeedSnapshot, lanes: ReferenceLane[]): RiskFee
 
   return {
     events,
+    ...(filteredEvents.length ? { filteredEvents } : {}),
+    ...(raw.triage ? { triage: raw.triage } : {}),
     sources,
     watchlist,
     window,
@@ -178,11 +189,13 @@ export function createHttpRiskIntelligenceProvider(
 
     async loadSnapshot(lanes: ReferenceLane[], options: RiskFeedLoadOptions = {}): Promise<RiskFeedSnapshot> {
       const path = options.refresh ? '/v1/studio/risk-feed/refresh' : '/v1/studio/risk-feed'
+      const triage = options.triage ?? 'auto'
       const body = options.refresh
         ? {
             hours: 6,
             briefHours: options.hours ?? 168,
             limit: options.limit ?? 60,
+            triage,
             lanes,
             watchlist: watchlistTemplates,
             avoidableAnchors: bundle.avoidableAnchors,
@@ -190,6 +203,7 @@ export function createHttpRiskIntelligenceProvider(
         : {
             hours: options.hours ?? 168,
             limit: options.limit ?? 60,
+            triage,
             lanes,
             watchlist: watchlistTemplates,
             avoidableAnchors: bundle.avoidableAnchors,

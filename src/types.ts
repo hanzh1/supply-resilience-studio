@@ -50,6 +50,23 @@ export interface RiskScoreBreakdown {
   score: number
 }
 export interface Evidence { headline: string; source: string; date: string; channel: Channel }
+export interface RiskEventTriage {
+  status: 'routing_actionable' | 'watch_only' | 'irrelevant'
+  stage?: string
+  reason: Localized
+  model?: string
+  cached?: boolean
+}
+export interface RiskFeedTriageMeta {
+  mode: 'off' | 'cache' | 'auto' | 'llm'
+  model?: string
+  promptVersion?: string
+  evaluated: number
+  cached: number
+  filtered: number
+  failed: number
+  fallbackReason?: string
+}
 export interface RiskEvent {
   impact?: MirofishEvidenceItem['impact']
   transportModes?: Mode[]
@@ -59,6 +76,7 @@ export interface RiskEvent {
   evidenceIndex?: number
   mapped?: boolean
   direction?: MirofishEvidenceItem['impact']['direction']
+  triage?: RiskEventTriage
   id: string; title: Localized; shortLabel?: Localized; summary: Localized; score: number; scoreBreakdown?: RiskScoreBreakdown; channel: Channel; date: string; region?: string
   anchors: string[]; primaryAnchor?: string; avoidance: string[]; coordinates: Coordinates; evidence: Evidence[]; lanes: LaneImpact[]
 }
@@ -66,6 +84,8 @@ export interface RiskFeedWindow { start: string; end: string }
 export type RiskFeedSourceMode = 'snapshot' | 'live'
 export interface RiskFeedSnapshot {
   events: RiskEvent[]
+  filteredEvents?: RiskEvent[]
+  triage?: RiskFeedTriageMeta
   sources: NewsSource[]
   watchlist: WatchlistKeyword[]
   window: RiskFeedWindow
@@ -258,7 +278,7 @@ export type CopilotAction =
 export interface CopilotMessage { id: string; role: 'user' | 'assistant'; text: string; trace?: string; entities?: string[]; actions?: { id: string; label: string; action: CopilotAction }[] }
 export interface AppState {
   stage: Stage; language: Language; theme: Theme; copilotOpen: boolean
-  events: RiskEvent[]; feedWindow: RiskFeedWindow; feedSourceMode: RiskFeedSourceMode
+  events: RiskEvent[]; filteredEvents?: RiskEvent[]; feedTriage?: RiskFeedTriageMeta; feedWindow: RiskFeedWindow; feedSourceMode: RiskFeedSourceMode
   selectedEventIds: string[]; ontology: OntologyGraph | null; personas: AgentPersona[]; sources: NewsSource[]; watchlist: WatchlistKeyword[]
   simulation: SimulationResult | null; impactReport: ImpactReportDocument | null; branchId: string; runProgress: number | null; personasDirty: boolean
   scenarioBrief: string | null; scenarioBriefDirty: boolean
