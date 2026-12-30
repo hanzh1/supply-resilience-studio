@@ -67,26 +67,101 @@ export default function App() {
   const [state, setState] = useState(initialState)
   const [laneEtag, setLaneEtag] = useState<string | null>(null)
   const [catalogLoading, setCatalogLoading] = useState(true)
+  const [riskLoading, setRiskLoading] = useState(false)
+  const [riskError, setRiskError] = useState<string | null>(null)
   const [atlasOpen, setAtlasOpen] = useState(false)
   const [atlasVisited, setAtlasVisited] = useState(false)
   const [playgroundOpen, setPlaygroundOpen] = useState(false)
   const [playgroundVisited, setPlaygroundVisited] = useState(false)
   const latest = useRef(state)
   latest.current = state
+  const riskRequest = useRef<AbortController | null>(null)
   const main = useRef<HTMLElement>(null)
   const t = translator(state.language)
   const [visited, setVisited] = useState<Stage[]>([1])
   const patch = (values: Partial<AppState>) => setState((current) => ({ ...current, ...values }))
+  const applyLiveFeed = (feed: ReturnType<typeof riskIntelligenceService.getSnapshot>, preserveSelection: boolean) => {
+    setState((current) => {
+      const available = new Set(feed.events.map((event) => event.id))
+      const kept = preserveSelection ? current.selectedEventIds.filter((id) => available.has(id)) : []
+      let selectedEventIds = kept
+      if (!selectedEventIds.length) {
+        const critical = feed.events.filter(isCriticalEvent).map((event) => event.id)
+        if (critical.length) {
+          selectedEventIds = critical
+        } else {
+          const topImpacted = feed.events.find((event) => event.direction !== 'positive' && event.lanes.length > 0)
+            ?? feed.events.find((event) => event.direction !== 'positive')
+          selectedEventIds = topImpacted ? [topImpacted.id] : []
+        }
+      }
+      const { avoidance, laneIds: affected } = deriveRiskSelection(feed.events, selectedEventIds)
+      const laneId =
+        affected.length && !affected.includes(current.laneId)
+          ? (topLanes.find((id) => affected.includes(id)) ?? affected[0])
+          : current.laneId
+      return {
+        ...current,
+        events: feed.events,
+        sources: feed.sources,
+        watchlist: feed.watchlist,
+        feedWindow: feed.window,
+        feedSourceMode: feed.sourceMode,
+        selectedEventIds,
+        avoidedAnchors: avoidance,
+        avoidanceOverrides: [],
+        laneId,
+        simulationError: null,
+        simulationStatus: current.ontology ? 'loading' : current.simulationStatus,
+      }
+    })
+  }
+  const loadLiveRiskFeed = (refresh = false) => {
+    const loader = riskIntelligenceService.loadSnapshot
+    if (!loader) return
+    riskRequest.current?.abort()
+    const controller = new AbortController()
+    riskRequest.current = controller
+    setRiskLoading(true)
+    setRiskError(null)
+    void loader(latest.current.lanes, { signal: controller.signal, refresh })
+      .then((feed) => {
+        if (!controller.signal.aborted) applyLiveFeed(feed, refresh)
+      })
+      .catch((error) => {
+        if (!controller.signal.aborted) {
+          setRiskError(error instanceof Error ? error.message : String(error))
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setRiskLoading(false)
+      })
+  }
   const commitLanes = (lanes: ReferenceLane[], etag: string | null) => {
     setLaneEtag(etag)
-    const feed = riskIntelligenceService.getSnapshot(lanes)
-    setState((current) => ({
-      ...current,
-      lanes,
-      ontology: current.ontology && simulation.bindLanes(current.ontology, lanes),
-      events: feed.events,
-      laneId: lanes.some((lane) => lane.id === current.laneId) ? current.laneId : (lanes[0]?.id ?? ''),
-    }))
+    setState((current) => {
+      const nextFeed =
+        current.feedSourceMode === 'live' && riskIntelligenceService.recomputeLanes
+          ? riskIntelligenceService.recomputeLanes(
+              {
+                events: current.events,
+                sources: current.sources,
+                watchlist: current.watchlist,
+                window: current.feedWindow,
+                sourceMode: current.feedSourceMode,
+              },
+              lanes,
+            )
+          : riskIntelligenceService.getSnapshot(lanes)
+      return {
+        ...current,
+        lanes,
+        ontology: current.ontology && simulation.bindLanes(current.ontology, lanes),
+        events: nextFeed.events,
+        watchlist: nextFeed.watchlist,
+        laneId: lanes.some((lane) => lane.id === current.laneId) ? current.laneId : (lanes[0]?.id ?? ''),
+      }
+    })
   }
   useEffect(() => {
     const controller = new AbortController()
@@ -99,6 +174,11 @@ export default function App() {
         if (!controller.signal.aborted) setCatalogLoading(false)
       })
     return () => controller.abort()
+  }, [])
+  useEffect(() => {
+    if (!riskIntelligenceService.loadSnapshot) return
+    loadLiveRiskFeed(false)
+    return () => riskRequest.current?.abort()
   }, [])
   useEffect(() => {
     const preference = window.matchMedia('(prefers-color-scheme: dark)')
@@ -343,6 +423,9 @@ export default function App() {
             openLane={openAffectedLane}
             setSources={(sources) => patch({ sources })}
             setWatchlist={(watchlist) => patch({ watchlist })}
+            onRefreshFeed={riskIntelligenceService.loadSnapshot ? () => loadLiveRiskFeed(true) : undefined}
+            riskLoading={riskLoading}
+            riskError={riskError}
           />
         </div>
         {visited.includes(2) && (
